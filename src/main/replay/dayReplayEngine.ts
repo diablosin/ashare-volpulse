@@ -564,6 +564,7 @@ export class DayReplayEngine {
           minuteIndex,
           timestampMs,
           symbolOverride: parseWatchlistAlertOverride(item),
+          highlightColor: item.highlightColor ?? null,
           emitReplayAlert,
         })
       );
@@ -950,6 +951,7 @@ export class DayReplayEngine {
     isIndex: boolean;
     scope?: SymbolEnergySnapshot['scope'];
     scopeDetail?: string;
+    highlightColor?: SymbolEnergySnapshot['highlightColor'];
     minuteIndex: number | null;
     timestampMs: number;
     symbolOverride?: SymbolAlertOverride;
@@ -1008,6 +1010,7 @@ export class DayReplayEngine {
         isIndex: params.isIndex,
         scope: params.scope,
         scopeDetail: params.scopeDetail,
+        ...(params.highlightColor ? { highlightColor: params.highlightColor } : {}),
         quote: null,
         metrics: null,
         auctionTurnover: todayAuc,
@@ -1119,6 +1122,7 @@ export class DayReplayEngine {
       isIndex: params.isIndex,
       scope: params.scope,
       scopeDetail: params.scopeDetail,
+      ...(params.highlightColor ? { highlightColor: params.highlightColor } : {}),
       quote,
       metrics,
       auctionTurnover: todayAuc,

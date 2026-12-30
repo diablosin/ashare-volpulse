@@ -52,6 +52,34 @@ describe('AppDatabase', () => {
     db2.close();
   });
 
+  it('migrates legacy watchlist tables with highlight_color and persists highlight colors', () => {
+    const dbPath = createTempDbPath();
+    const legacy = new DatabaseSync(dbPath);
+    legacy.exec(`
+      CREATE TABLE watchlist (
+        symbol TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        alert_enabled INTEGER NOT NULL,
+        custom_thresholds_json TEXT
+      );
+      INSERT INTO watchlist (symbol, name, sort_order, alert_enabled, custom_thresholds_json)
+      VALUES ('600519.SH', '贵州茅台', 0, 1, NULL);
+    `);
+    legacy.close();
+
+    const db = new AppDatabase(dbPath);
+    const rows = db.getWatchlist();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].highlightColor).toBeNull();
+    db.upsertWatchlistItem({ ...rows[0], highlightColor: 'cyan' });
+    expect(db.getWatchlist()[0].highlightColor).toBe('cyan');
+    // 非法颜色落库前被清洗为 null，避免损坏高亮契约
+    db.upsertWatchlistItem({ ...rows[0], highlightColor: 'neon' as never });
+    expect(db.getWatchlist()[0].highlightColor).toBeNull();
+    db.close();
+  });
+
   it('reads and writes all 6 tables accurately', () => {
     const db = new AppDatabase(':memory:');
 

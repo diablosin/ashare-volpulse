@@ -44,6 +44,7 @@ import {
   resolveSymbolStatusBadge,
   resolveSymbolTurnover,
 } from '../utils/format';
+import { getWatchlistHighlightStyle } from '../utils/watchlistHighlight';
 
 const PULSE_DURATION_MS = 6000;
 
@@ -366,14 +367,22 @@ export function HudContent({
                 const turnover = resolveSymbolTurnover(item);
                 const badge = formatVolumeState(item.metrics?.volumeState);
                 const toneClass = getSignedToneClass(pct);
+                const highlightStyle = getWatchlistHighlightStyle(item.highlightColor);
+                const highlighted = Boolean(highlightStyle);
                 return (
                   <div
                     key={item.symbol}
-                    className="hud-quote-row hud-quote-row-minimal"
+                    className={`hud-quote-row hud-quote-row-minimal ${highlighted ? 'hud-quote-row-highlighted' : ''}`}
+                    style={highlightStyle}
                     onClick={() => onOpenDetail({ symbol: item.symbol, tab: 'chart' })}
                     title={`点击查看 ${item.name} (${item.symbol}) 分时能量图`}
                   >
                     <div className="hud-quote-name">
+                      {highlighted && (
+                        <span className="wl-highlight-star" aria-label="已高亮">
+                          ★
+                        </span>
+                      )}
                       <span className="quote-title">{item.name}</span>
                     </div>
                     <span className="hud-quote-price">{formatPrice(price, item.symbol)}</span>
@@ -684,14 +693,22 @@ export function HudContent({
                     stale: Boolean(status?.stale),
                   });
                   const toneClass = getSignedToneClass(pct);
+                  const highlightStyle = getWatchlistHighlightStyle(item.highlightColor);
+                  const highlighted = Boolean(highlightStyle);
                   return (
                     <div
                       key={item.symbol}
-                      className="hud-quote-row"
+                      className={`hud-quote-row ${highlighted ? 'hud-quote-row-highlighted' : ''}`}
+                      style={highlightStyle}
                       onClick={() => onOpenDetail({ symbol: item.symbol, tab: 'chart' })}
                       title={`点击查看 ${item.name} (${item.symbol}) 分时能量图`}
                     >
                       <div className="hud-quote-name">
+                        {highlighted && (
+                          <span className="wl-highlight-star" aria-label="已高亮">
+                            ★
+                          </span>
+                        )}
                         <span className="quote-title">{item.name}</span>
                         <span className="quote-code">{item.symbol.slice(0, 6)}</span>
                       </div>

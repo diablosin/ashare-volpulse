@@ -574,4 +574,22 @@ describe('HUD minimal mode', () => {
     });
     expect(fbAlertStd).toContain('沪深两市 · 急缩 · 基线回退：上一交易日 (-3.80%/分 · 0.52x)');
   });
+
+  it('applies watchlist highlight styling in both minimal and standard HUD modes', () => {
+    const highlighted = {
+      ...makeStock('600519.SH', '贵州茅台', 1580, 1.25),
+      highlightColor: 'blue' as const,
+    };
+    const market = makeMarketState({
+      watchlist: [highlighted, makeStock('300750.SZ', '宁德时代', 212.5, -0.82)],
+    });
+    const minimalHtml = renderHud({ shell: makeShellState('minimal'), market });
+    expect(minimalHtml).toContain('hud-quote-row-highlighted');
+    expect(minimalHtml).toContain('--wl-highlight:#58a6ff');
+    expect(minimalHtml).toContain('已高亮');
+
+    const standardHtml = renderHud({ shell: makeShellState('standard'), market });
+    expect(standardHtml).toContain('hud-quote-row-highlighted');
+    expect(standardHtml).toContain('--wl-highlight:#58a6ff');
+  });
 });

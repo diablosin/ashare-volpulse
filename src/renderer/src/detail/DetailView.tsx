@@ -37,6 +37,7 @@ import {
   resolveSymbolStatusBadge,
   resolveSymbolTurnover,
 } from '../utils/format';
+import { getWatchlistHighlightStyle } from '../utils/watchlistHighlight';
 import { ZoomToast } from '../components/ZoomToast';
 import { AlertsPanel, type AlertHistoryScope } from './AlertsPanel';
 import { EnergyDualChart } from './EnergyDualChart';
@@ -574,16 +575,25 @@ export function DetailView() {
                     {idx.name} ({idx.scope ?? '指数'})
                   </button>
                 ))}
-                {(market?.watchlist ?? []).map((stock) => (
-                  <button
-                    key={stock.symbol}
-                    type="button"
-                    className={`pill-btn pill-stock ${selectedSymbol === stock.symbol ? 'active' : ''}`}
-                    onClick={() => setSelectedSymbol(stock.symbol)}
-                  >
-                    {stock.name}
-                  </button>
-                ))}
+                {(market?.watchlist ?? []).map((stock) => {
+                  const highlightStyle = getWatchlistHighlightStyle(stock.highlightColor);
+                  return (
+                    <button
+                      key={stock.symbol}
+                      type="button"
+                      className={`pill-btn pill-stock ${selectedSymbol === stock.symbol ? 'active' : ''} ${highlightStyle ? 'pill-highlighted' : ''}`}
+                      style={highlightStyle}
+                      onClick={() => setSelectedSymbol(stock.symbol)}
+                    >
+                      {highlightStyle && (
+                        <span className="wl-highlight-star" aria-label="已高亮">
+                          ★{' '}
+                        </span>
+                      )}
+                      {stock.name}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* 顶部关键指标卡 */}

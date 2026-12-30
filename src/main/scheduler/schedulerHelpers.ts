@@ -136,7 +136,7 @@ export function computeWatchlistSignature(items: readonly WatchlistItemRow[]): s
   return items
     .map(
       (i) =>
-        `${i.symbol}:${i.sortOrder}:${i.alertEnabled ? 1 : 0}:${i.customThresholdsJson ?? ''}`
+        `${i.symbol}:${i.sortOrder}:${i.alertEnabled ? 1 : 0}:${i.customThresholdsJson ?? ''}:${i.highlightColor ?? ''}`
     )
     .join('|');
 }

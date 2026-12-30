@@ -198,4 +198,111 @@ describe('WatchlistService', () => {
     });
     expect(cleanedRows.find((r) => r.symbol === '588170.SH')?.customThresholdsJson).toBeNull();
   });
+
+  it('persists highlight color updates and clears unknown colors to null', () => {
+    const db = createMemoryDb();
+    const service = new WatchlistService(db);
+    service.add({ symbol: '600519.SH', name: '贵州茅台' });
+
+    let rows = service.update({ symbol: '600519.SH', highlightColor: 'gold' });
+    expect(rows[0].highlightColor).toBe('gold');
+
+    // 仅更新提醒开关时必须保留既有高亮色
+    rows = service.update({ symbol: '600519.SH', alertEnabled: false });
+    expect(rows[0].alertEnabled).toBe(false);
+    expect(rows[0].highlightColor).toBe('gold');
+
+    rows = service.update({ symbol: '600519.SH', highlightColor: 'neon' as never });
+    expect(rows[0].highlightColor).toBeNull();
+
+    rows = service.update({ symbol: '600519.SH', highlightColor: 'purple' });
+    expect(new WatchlistService(db).list()[0].highlightColor).toBe('purple');
+  });
+
+  it('imports entries in merge mode with update-existing toggle and issue reporting', () => {
+    const db = createMemoryDb();
+    const service = new WatchlistService(db);
+    service.add({ symbol: '600519.SH', name: '贵州茅台' });
+    service.update({ symbol: '600519.SH', alertEnabled: false, highlightColor: 'blue' });
+
+    const merged = service.importEntries({
+      entries: [
+        { symbol: '600519', name: '贵州茅台A', highlightColor: 'gold' },
+        {
+          symbol: '300750.SZ',
+          name: '宁德时代',
+          alertEnabled: false,
+          highlightColor: 'purple',
+          customThresholds: { priceAbove: 200, changePctAbove: 5 },
+        },
+        { symbol: '000001.SH', name: '上证指数' },
+        { symbol: 'INVALID' },
+        { symbol: '300750.SZ', name: '重复项' },
+      ],
+    });
+
+    expect(merged.added).toBe(1);
+    expect(merged.updated).toBe(1);
+    expect(merged.skipped).toBe(0);
+    expect(merged.issues).toHaveLength(3);
+    expect(merged.issues[0].reason).toContain('核心大盘指数');
+    expect(merged.issues.some((issue) => issue.reason.includes('重复标的'))).toBe(true);
+
+    expect(merged.list.map((row) => [row.symbol, row.name, row.sortOrder])).toEqual([
+      ['600519.SH', '贵州茅台A', 0],
+      ['300750.SZ', '宁德时代', 1],
+    ]);
+    const maotai = merged.list[0];
+    expect(maotai.alertEnabled).toBe(false);
+    expect(maotai.highlightColor).toBe('gold');
+    const catl = merged.list[1];
+    expect(catl.alertEnabled).toBe(false);
+    expect(catl.highlightColor).toBe('purple');
+    expect(JSON.parse(catl.customThresholdsJson!)).toEqual({
+      priceAbove: 200,
+      changePctAbove: 5,
+    });
+
+    // updateExisting=false 时既有条目原样保留并计入 skipped
+    const skipped = service.importEntries({
+      entries: [{ symbol: '600519.SH', name: '不应覆盖', highlightColor: 'cyan' }],
+      updateExisting: false,
+    });
+    expect(skipped.skipped).toBe(1);
+    expect(skipped.updated).toBe(0);
+    expect(skipped.list.find((row) => row.symbol === '600519.SH')).toMatchObject({
+      name: '贵州茅台A',
+      highlightColor: 'gold',
+    });
+  });
+
+  it('supports replace-mode restore and refuses to clear existing rows when no entry is valid', () => {
+    const db = createMemoryDb();
+    const service = new WatchlistService(db);
+    service.add({ symbol: '600519.SH', name: '贵州茅台' });
+    service.add({ symbol: '300750.SZ', name: '宁德时代' });
+
+    const replaced = service.importEntries({
+      mode: 'replace',
+      entries: [
+        { symbol: '588170', name: '科创半导体ETF', highlightColor: 'cyan' },
+        { symbol: '300059.SZ', name: '东方财富', alertEnabled: false },
+      ],
+    });
+    expect(replaced.added).toBe(2);
+    expect(replaced.list.map((row) => [row.symbol, row.name, row.sortOrder])).toEqual([
+      ['588170.SH', '科创半导体ETF', 0],
+      ['300059.SZ', '东方财富', 1],
+    ]);
+    expect(replaced.list[0].highlightColor).toBe('cyan');
+    expect(replaced.list[1].alertEnabled).toBe(false);
+
+    const invalidOnly = service.importEntries({
+      mode: 'replace',
+      entries: [{ symbol: 'BAD' }],
+    });
+    expect(invalidOnly.added).toBe(0);
+    expect(invalidOnly.issues).toHaveLength(1);
+    expect(invalidOnly.list.map((row) => row.symbol)).toEqual(['588170.SH', '300059.SZ']);
+  });
 });

@@ -38,6 +38,9 @@ import type {
   UpdateMirrorPreference,
   UpdateState,
   WatchlistAddInput,
+  WatchlistExportFileResult,
+  WatchlistImportRequest,
+  WatchlistImportResult,
   WatchlistItemRow,
   WatchlistUpdateInput,
 } from './types';
@@ -75,6 +78,8 @@ export const IPC_CHANNELS = {
   WATCHLIST_REMOVE: 'watchlist:remove',
   WATCHLIST_REORDER: 'watchlist:reorder',
   WATCHLIST_UPDATE: 'watchlist:update',
+  WATCHLIST_IMPORT: 'watchlist:import',
+  WATCHLIST_EXPORT_FILE: 'watchlist:export-file',
   SHELL_GET_STATE: 'shell:get-state',
   SHELL_STATE_UPDATED: 'shell:state-updated',
   SHELL_OPEN_DETAIL: 'shell:open-detail',
@@ -167,6 +172,8 @@ export interface PreloadApi {
   removeWatchlistItem(symbol: string): Promise<WatchlistItemRow[]>;
   reorderWatchlist(symbols: string[]): Promise<WatchlistItemRow[]>;
   updateWatchlistItem(input: WatchlistUpdateInput): Promise<WatchlistItemRow[]>;
+  importWatchlist(request: WatchlistImportRequest): Promise<WatchlistImportResult>;
+  exportWatchlistFile(): Promise<WatchlistExportFileResult>;
   getShellState(): Promise<DesktopShellState>;
   openDetail(options?: OpenDetailOptions): Promise<DesktopShellState>;
   hideDetail(): Promise<DesktopShellState>;
