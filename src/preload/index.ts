@@ -24,6 +24,7 @@ import type {
   UpdateMirrorPreference,
   UpdateState,
   WatchlistAddInput,
+  WatchlistImportRequest,
   WatchlistUpdateInput,
 } from '../shared/types';
 
@@ -66,6 +67,9 @@ const api: PreloadApi = {
     ipcRenderer.invoke(IPC_CHANNELS.WATCHLIST_REORDER, symbols),
   updateWatchlistItem: (input: WatchlistUpdateInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.WATCHLIST_UPDATE, input),
+  importWatchlist: (request: WatchlistImportRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WATCHLIST_IMPORT, request),
+  exportWatchlistFile: () => ipcRenderer.invoke(IPC_CHANNELS.WATCHLIST_EXPORT_FILE),
 
   getShellState: () => ipcRenderer.invoke(IPC_CHANNELS.SHELL_GET_STATE),
   openDetail: (options?: OpenDetailOptions) =>

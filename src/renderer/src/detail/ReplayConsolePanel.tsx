@@ -41,6 +41,7 @@ import {
   resolveSymbolStatusBadge,
   resolveSymbolTurnover,
 } from '../utils/format';
+import { getWatchlistHighlightStyle } from '../utils/watchlistHighlight';
 import { EnergyDualChart } from './EnergyDualChart';
 
 interface NumericParamDraftStrings {
@@ -732,19 +733,28 @@ export function ReplayConsoleContent({
               )}
             </button>
           ))}
-          {market.watchlist.map((stock) => (
-            <button
-              key={stock.symbol}
-              type="button"
-              className={`pill-btn pill-stock ${selectedSymbol === stock.symbol ? 'active' : ''}`}
-              onClick={() => onSelectSymbol(stock.symbol)}
-            >
-              {stock.name}
-              {(alertCounts[stock.symbol] ?? 0) > 0 && (
-                <span className="pill-alert-count">{alertCounts[stock.symbol]}</span>
-              )}
-            </button>
-          ))}
+          {market.watchlist.map((stock) => {
+            const highlightStyle = getWatchlistHighlightStyle(stock.highlightColor);
+            return (
+              <button
+                key={stock.symbol}
+                type="button"
+                className={`pill-btn pill-stock ${selectedSymbol === stock.symbol ? 'active' : ''} ${highlightStyle ? 'pill-highlighted' : ''}`}
+                style={highlightStyle}
+                onClick={() => onSelectSymbol(stock.symbol)}
+              >
+                {highlightStyle && (
+                  <span className="wl-highlight-star" aria-label="已高亮">
+                    ★{' '}
+                  </span>
+                )}
+                {stock.name}
+                {(alertCounts[stock.symbol] ?? 0) > 0 && (
+                  <span className="pill-alert-count">{alertCounts[stock.symbol]}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 

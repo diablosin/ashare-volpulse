@@ -364,6 +364,7 @@ export class DashboardStateBuilder {
           name: item.name,
           isIndex: false,
           symbolOverride: parseWatchlistAlertOverride(item),
+          highlightColor: item.highlightColor ?? null,
           currentMinuteIndex,
           currentElapsedSec,
           globalStale: stale,
@@ -764,6 +765,7 @@ export class DashboardStateBuilder {
     scope?: SymbolEnergySnapshot['scope'];
     scopeDetail?: string;
     symbolOverride: SymbolAlertOverride | null;
+    highlightColor?: SymbolEnergySnapshot['highlightColor'];
     currentMinuteIndex: number | null;
     currentElapsedSec: number;
     globalStale: boolean;
@@ -920,6 +922,7 @@ export class DashboardStateBuilder {
         : undefined,
       baselineAuctionTurnover: usingMultiDay ? multiDayBaseline.auctionTurnover : undefined,
       baselineMeta,
+      ...(params.highlightColor ? { highlightColor: params.highlightColor } : {}),
       degraded,
       degradedReason,
     };

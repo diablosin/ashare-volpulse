@@ -5,6 +5,7 @@ import {
   DEFAULT_RETENTION_TRADING_DAYS,
   PLUGIN_RULE_KEY_PREFIX,
 } from '../../shared/constants';
+import { sanitizeWatchlistHighlightColor } from '../../shared/watchlistTransfer';
 import type {
   InstalledPluginRecord,
   PluginAlertMeta,
@@ -92,7 +93,8 @@ export class AppDatabase {
         name TEXT NOT NULL,
         sort_order INTEGER NOT NULL,
         alert_enabled INTEGER NOT NULL,
-        custom_thresholds_json TEXT
+        custom_thresholds_json TEXT,
+        highlight_color TEXT
       );
 
       CREATE TABLE IF NOT EXISTS alert_events (
@@ -141,6 +143,14 @@ export class AppDatabase {
     }>;
     if (!pluginColumns.some((col) => col.name === 'manifest_json')) {
       this.db.exec('ALTER TABLE installed_plugins ADD COLUMN manifest_json TEXT');
+    }
+
+    // 兼容旧版数据库：为 watchlist 幂等补充行高亮颜色列（历史数据默认不高亮）
+    const watchlistColumns = this.db.prepare('PRAGMA table_info(watchlist)').all() as Array<{
+      name: string;
+    }>;
+    if (!watchlistColumns.some((col) => col.name === 'highlight_color')) {
+      this.db.exec('ALTER TABLE watchlist ADD COLUMN highlight_color TEXT');
     }
 
     // 兼容旧版数据库平滑幂等迁移：
@@ -583,28 +593,30 @@ export class AppDatabase {
     this.db
       .prepare(
         `INSERT INTO watchlist (
-           symbol, name, sort_order, alert_enabled, custom_thresholds_json
+           symbol, name, sort_order, alert_enabled, custom_thresholds_json, highlight_color
          )
-         VALUES (?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(symbol) DO UPDATE SET
            name = excluded.name,
            sort_order = excluded.sort_order,
            alert_enabled = excluded.alert_enabled,
-           custom_thresholds_json = excluded.custom_thresholds_json`
+           custom_thresholds_json = excluded.custom_thresholds_json,
+           highlight_color = excluded.highlight_color`
       )
       .run(
         item.symbol,
         item.name,
         item.sortOrder,
         item.alertEnabled ? 1 : 0,
-        item.customThresholdsJson
+        item.customThresholdsJson,
+        sanitizeWatchlistHighlightColor(item.highlightColor)
       );
   }
 
   getWatchlist(): WatchlistItemRow[] {
     const rows = this.db
       .prepare(
-        `SELECT symbol, name, sort_order, alert_enabled, custom_thresholds_json
+        `SELECT symbol, name, sort_order, alert_enabled, custom_thresholds_json, highlight_color
          FROM watchlist
          ORDER BY sort_order ASC, symbol ASC`
       )
@@ -614,6 +626,7 @@ export class AppDatabase {
       sort_order: number;
       alert_enabled: number;
       custom_thresholds_json: string | null;
+      highlight_color: string | null;
     }>;
 
     return rows.map((r) => ({
@@ -622,6 +635,7 @@ export class AppDatabase {
       sortOrder: r.sort_order,
       alertEnabled: r.alert_enabled === 1,
       customThresholdsJson: r.custom_thresholds_json,
+      highlightColor: sanitizeWatchlistHighlightColor(r.highlight_color),
     }));
   }
 

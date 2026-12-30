@@ -5,10 +5,19 @@ import {
   OPTIONAL_INDEX_SYMBOLS,
 } from '../../shared/constants';
 import { sanitizeSymbolThresholdRules } from '../../shared/thresholdRules';
+import {
+  MAX_WATCHLIST_IMPORT_ENTRIES,
+  normalizeWatchlistSymbol,
+  sanitizeWatchlistHighlightColor,
+} from '../../shared/watchlistTransfer';
 import type {
   SlopeWindowOption,
   SymbolThresholdRules,
   WatchlistAddInput,
+  WatchlistHighlightColor,
+  WatchlistImportIssue,
+  WatchlistImportRequest,
+  WatchlistImportResult,
   WatchlistItemRow,
   WatchlistThresholdOverride,
   WatchlistUpdateInput,
@@ -25,6 +34,15 @@ export function normalizeThscode(raw: string): string {
     throw new Error(`无效的 A 股标的代码（仅支持沪深 6 位代码如 600519.SH / 300750.SZ）：${raw}`);
   }
   return normalized;
+}
+
+function assertNotManagedIndex(symbol: string): void {
+  if (CORE_INDEX_SYMBOL_SET.has(symbol)) {
+    throw new Error(`核心大盘指数 ${symbol} 由「设置 → 指数展示配置」统一管理，无需加入自选股`);
+  }
+  if (OPTIONAL_INDEX_SYMBOL_SET.has(symbol)) {
+    throw new Error(`扩展指数 ${symbol} 请在「设置 → 指数展示配置」中开启，无需加入自选股`);
+  }
 }
 
 function clampFinite(value: unknown, min: number, max: number, digits = 2): number | undefined {
@@ -170,12 +188,7 @@ export class WatchlistService {
 
   add(input: WatchlistAddInput): WatchlistItemRow[] {
     const symbol = normalizeThscode(input.symbol);
-    if (CORE_INDEX_SYMBOL_SET.has(symbol)) {
-      throw new Error(`核心大盘指数 ${symbol} 由「设置 → 指数展示配置」统一管理，无需加入自选股`);
-    }
-    if (OPTIONAL_INDEX_SYMBOL_SET.has(symbol)) {
-      throw new Error(`扩展指数 ${symbol} 请在「设置 → 指数展示配置」中开启，无需加入自选股`);
-    }
+    assertNotManagedIndex(symbol);
     const name = input.name.trim() || symbol;
     const existing = this.db.getWatchlist();
     const found = existing.find((item) => item.symbol === symbol);
@@ -195,8 +208,185 @@ export class WatchlistService {
       sortOrder: maxOrder + 1,
       alertEnabled: true,
       customThresholdsJson: null,
+      highlightColor: null,
     });
     return this.db.getWatchlist();
+  }
+
+  /**
+   * 批量添加 / 导入自选股：
+   * - merge（默认）：保留现有顺序并追加新增标的，按需更新已存在标的的名称/提醒/阈值/高亮；
+   * - replace：先清空现有列表再按条目顺序完整还原（需至少一条有效条目，避免误清空）；
+   * - 核心/扩展指数、非法代码与重复条目会跳过并记录到 issues，绝不静默覆盖。
+   */
+  importEntries(request: WatchlistImportRequest): WatchlistImportResult {
+    const rawEntries: unknown[] = Array.isArray(request?.entries) ? request.entries : [];
+    if (rawEntries.length > MAX_WATCHLIST_IMPORT_ENTRIES) {
+      throw new Error(`单次最多导入 ${MAX_WATCHLIST_IMPORT_ENTRIES} 条自选股`);
+    }
+
+    const issues: WatchlistImportIssue[] = [];
+    const prepared: Array<{
+      symbol: string;
+      name?: string;
+      alertEnabled?: boolean;
+      customThresholds?: WatchlistThresholdOverride | null;
+      highlightColor?: WatchlistHighlightColor | null;
+    }> = [];
+    const seen = new Set<string>();
+
+    for (const rawItem of rawEntries) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        issues.push({ reason: '条目格式无效（应为对象）' });
+        continue;
+      }
+      const raw = rawItem as Record<string, unknown>;
+      const rawSymbol = typeof raw.symbol === 'string' ? raw.symbol : '';
+
+      let symbol: string;
+      try {
+        symbol = normalizeWatchlistSymbol(rawSymbol);
+        assertNotManagedIndex(symbol);
+      } catch (err: unknown) {
+        issues.push({
+          symbol: rawSymbol || undefined,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+        continue;
+      }
+
+      if (seen.has(symbol)) {
+        issues.push({ symbol, reason: `重复标的 ${symbol} 已忽略` });
+        continue;
+      }
+      seen.add(symbol);
+
+      const name =
+        typeof raw.name === 'string' && raw.name.trim()
+          ? raw.name.trim().slice(0, 60)
+          : undefined;
+      const alertEnabled = typeof raw.alertEnabled === 'boolean' ? raw.alertEnabled : undefined;
+
+      let customThresholds: WatchlistThresholdOverride | null | undefined;
+      if (Object.prototype.hasOwnProperty.call(raw, 'customThresholds')) {
+        const rawThresholds = raw.customThresholds;
+        if (rawThresholds === null) {
+          customThresholds = null;
+        } else if (rawThresholds && typeof rawThresholds === 'object' && !Array.isArray(rawThresholds)) {
+          customThresholds = sanitizeWatchlistThresholds(
+            rawThresholds as WatchlistThresholdOverride
+          );
+        } else {
+          issues.push({ symbol, reason: '自定义阈值格式无效，已忽略该字段' });
+        }
+      }
+
+      let highlightColor: WatchlistHighlightColor | null | undefined;
+      if (Object.prototype.hasOwnProperty.call(raw, 'highlightColor')) {
+        if (raw.highlightColor === null || raw.highlightColor === undefined) {
+          highlightColor = null;
+        } else {
+          const sanitizedColor = sanitizeWatchlistHighlightColor(raw.highlightColor);
+          if (sanitizedColor) {
+            highlightColor = sanitizedColor;
+          } else {
+            issues.push({
+              symbol,
+              reason: `未知的高亮颜色 ${String(raw.highlightColor)}，已忽略该字段`,
+            });
+          }
+        }
+      }
+
+      prepared.push({ symbol, name, alertEnabled, customThresholds, highlightColor });
+    }
+
+    const existing = this.db.getWatchlist();
+    const mode = request?.mode === 'replace' ? 'replace' : 'merge';
+    const updateExisting = request?.updateExisting !== false;
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    if (mode === 'replace') {
+      if (prepared.length === 0) {
+        return { list: existing, added, updated, skipped, issues };
+      }
+      for (const item of existing) {
+        this.db.removeWatchlistItem(item.symbol);
+      }
+      prepared.forEach((entry, index) => {
+        this.db.upsertWatchlistItem({
+          symbol: entry.symbol,
+          name: entry.name ?? entry.symbol,
+          sortOrder: index,
+          alertEnabled: entry.alertEnabled ?? true,
+          customThresholdsJson: entry.customThresholds ? JSON.stringify(entry.customThresholds) : null,
+          highlightColor: entry.highlightColor ?? null,
+        });
+        added += 1;
+      });
+      return { list: this.db.getWatchlist(), added, updated, skipped, issues };
+    }
+
+    const bySymbol = new Map(existing.map((item) => [item.symbol, item] as const));
+    let nextOrder = existing.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
+
+    for (const entry of prepared) {
+      const target = bySymbol.get(entry.symbol);
+      if (target) {
+        if (!updateExisting) {
+          skipped += 1;
+          continue;
+        }
+        const nextName = entry.name ?? target.name;
+        const nextAlertEnabled = entry.alertEnabled ?? target.alertEnabled;
+        const nextThresholdsJson =
+          entry.customThresholds !== undefined
+            ? entry.customThresholds
+              ? JSON.stringify(entry.customThresholds)
+              : null
+            : target.customThresholdsJson;
+        const nextHighlightColor =
+          entry.highlightColor !== undefined
+            ? entry.highlightColor
+            : (sanitizeWatchlistHighlightColor(target.highlightColor) ?? null);
+        const changed =
+          nextName !== target.name ||
+          nextAlertEnabled !== target.alertEnabled ||
+          nextThresholdsJson !== target.customThresholdsJson ||
+          nextHighlightColor !== (target.highlightColor ?? null);
+        if (!changed) {
+          skipped += 1;
+          continue;
+        }
+        const nextRow: WatchlistItemRow = {
+          ...target,
+          name: nextName,
+          alertEnabled: nextAlertEnabled,
+          customThresholdsJson: nextThresholdsJson,
+          highlightColor: nextHighlightColor,
+        };
+        this.db.upsertWatchlistItem(nextRow);
+        bySymbol.set(entry.symbol, nextRow);
+        updated += 1;
+      } else {
+        const newRow: WatchlistItemRow = {
+          symbol: entry.symbol,
+          name: entry.name ?? entry.symbol,
+          sortOrder: nextOrder,
+          alertEnabled: entry.alertEnabled ?? true,
+          customThresholdsJson: entry.customThresholds ? JSON.stringify(entry.customThresholds) : null,
+          highlightColor: entry.highlightColor ?? null,
+        };
+        this.db.upsertWatchlistItem(newRow);
+        bySymbol.set(entry.symbol, newRow);
+        nextOrder += 1;
+        added += 1;
+      }
+    }
+
+    return { list: this.db.getWatchlist(), added, updated, skipped, issues };
   }
 
   remove(rawSymbol: string): WatchlistItemRow[] {
@@ -262,11 +452,17 @@ export class WatchlistService {
       nextThresholdsJson = sanitized ? JSON.stringify(sanitized) : null;
     }
 
+    const nextHighlightColor =
+      input.highlightColor !== undefined
+        ? sanitizeWatchlistHighlightColor(input.highlightColor)
+        : (sanitizeWatchlistHighlightColor(target.highlightColor) ?? null);
+
     this.db.upsertWatchlistItem({
       ...target,
       alertEnabled:
         typeof input.alertEnabled === 'boolean' ? input.alertEnabled : target.alertEnabled,
       customThresholdsJson: nextThresholdsJson,
+      highlightColor: nextHighlightColor,
     });
     return this.db.getWatchlist();
   }

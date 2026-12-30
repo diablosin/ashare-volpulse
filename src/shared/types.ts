@@ -251,6 +251,8 @@ export interface SymbolEnergySnapshot {
   baselineAuctionTurnover?: number | null;
   /** 当前对比基线元信息（缺省等价于默认 prev_day） */
   baselineMeta?: BaselineMeta | null;
+  /** 自选股行高亮颜色（仅自选股快照携带，受管指数缺省） */
+  highlightColor?: WatchlistHighlightColor | null;
   degraded: boolean;
   degradedReason: string | null;
 }
@@ -379,6 +381,9 @@ export interface AuctionSnapshotRow {
   capturedAt: number;
 }
 
+/** 自选股行高亮颜色（避开红涨绿跌语义色） */
+export type WatchlistHighlightColor = 'gold' | 'blue' | 'purple' | 'cyan';
+
 /** watchlist 表记录 */
 export interface WatchlistItemRow {
   symbol: string;
@@ -386,6 +391,8 @@ export interface WatchlistItemRow {
   sortOrder: number;
   alertEnabled: boolean;
   customThresholdsJson: string | null;
+  /** 行高亮颜色；null/缺省表示不高亮 */
+  highlightColor?: WatchlistHighlightColor | null;
 }
 
 /** alert_events 表记录（写入时不含 id，读取时包含自增 id；支持多态急缩放、阈值提醒与插件信号事件） */
@@ -579,6 +586,61 @@ export interface WatchlistUpdateInput {
   alertEnabled?: boolean;
   /** 传入 null 表示清除自定义阈值，恢复跟随全局默认 */
   customThresholds?: WatchlistThresholdOverride | null;
+  /** 传入 null 表示取消高亮 */
+  highlightColor?: WatchlistHighlightColor | null;
+}
+
+/** 自选股导出条目（保留单股提醒、阈值与高亮配置） */
+export interface WatchlistExportEntry {
+  symbol: string;
+  name: string;
+  alertEnabled?: boolean;
+  customThresholds?: WatchlistThresholdOverride | null;
+  highlightColor?: WatchlistHighlightColor | null;
+}
+
+/** 批量添加 / 导入条目（字段缺省时新建取默认值、已存在保留原值） */
+export interface WatchlistImportEntry {
+  symbol: string;
+  name?: string;
+  alertEnabled?: boolean;
+  customThresholds?: WatchlistThresholdOverride | null;
+  highlightColor?: WatchlistHighlightColor | null;
+}
+
+export type WatchlistImportMode = 'merge' | 'replace';
+
+/** 批量导入请求：mode=merge 合并追加；mode=replace 先清空现有自选再按条目顺序还原 */
+export interface WatchlistImportRequest {
+  entries: WatchlistImportEntry[];
+  mode?: WatchlistImportMode;
+  /** 合并模式下是否用导入内容更新已存在标的（默认 true） */
+  updateExisting?: boolean;
+}
+
+/** 自选股解析 / 导入问题说明 */
+export interface WatchlistImportIssue {
+  /** 原始文本行号（纯文本导入时提供） */
+  line?: number;
+  symbol?: string;
+  raw?: string;
+  reason: string;
+}
+
+/** 自选股批量导入结果 */
+export interface WatchlistImportResult {
+  list: WatchlistItemRow[];
+  added: number;
+  updated: number;
+  skipped: number;
+  issues: WatchlistImportIssue[];
+}
+
+/** 自选股导出文件结果 */
+export interface WatchlistExportFileResult {
+  canceled: boolean;
+  filePath: string | null;
+  count: number;
 }
 
 /** 30 交易日滚动清理执行结果 */

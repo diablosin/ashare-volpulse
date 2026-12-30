@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { DEFAULT_ALERT_CONFIG } from '../../../core/alertEngine';
 import { MONITORED_INDEX_SYMBOLS, OPTIONAL_INDEX_SYMBOLS } from '../../../shared/constants';
 import {
@@ -6,12 +6,23 @@ import {
   parseOptionalChangePctBelowInput,
   parseOptionalPriceInput,
 } from '../../../shared/thresholdRules';
+import {
+  WATCHLIST_HIGHLIGHT_COLORS,
+  WATCHLIST_HIGHLIGHT_META,
+  moveSymbolToEdge,
+  parseWatchlistImportText,
+  sortWatchlistSymbols,
+  type WatchlistQuickSortMode,
+  type WatchlistSortMetric,
+} from '../../../shared/watchlistTransfer';
 import type {
   AlertMatchModeType,
   MarketDashboardState,
   MonitorConfig,
   SlopeWindowOption,
   TickerSearchResult,
+  WatchlistHighlightColor,
+  WatchlistImportResult,
   WatchlistItemRow,
   WatchlistThresholdOverride,
 } from '../../../shared/types';
@@ -25,6 +36,7 @@ import {
   resolveSymbolPrice,
   resolveSymbolTurnover,
 } from '../utils/format';
+import { getWatchlistHighlightStyle } from '../utils/watchlistHighlight';
 
 const CORE_INDEX_SYMBOL_SET = new Set<string>(MONITORED_INDEX_SYMBOLS);
 const OPTIONAL_INDEX_SYMBOL_SET = new Set<string>(OPTIONAL_INDEX_SYMBOLS);
@@ -166,27 +178,64 @@ export function WatchlistPanel({
   const [savingModal, setSavingModal] = useState(false);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchReqIdRef = useRef<number>(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [importUpdateExisting, setImportUpdateExisting] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<WatchlistImportResult | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   const existingSymbols = new Set(watchlistRows.map((w) => w.symbol));
+  const importParsed = useMemo(
+    () => (importText.trim() ? parseWatchlistImportText(importText) : { entries: [], issues: [] }),
+    [importText]
+  );
+
+  const openImportModal = () => {
+    setImportResult(null);
+    setImportError(null);
+    setImportText('');
+    setImportMode('merge');
+    setImportUpdateExisting(true);
+    setImportOpen(true);
+  };
+
+  const closeImportModal = () => {
+    setImportOpen(false);
+    setImportResult(null);
+    setImportError(null);
+    setImportText('');
+  };
 
   // 同步模态框开关状态至主进程，并在弹窗打开时用 Esc 仅关闭弹窗而不隐藏整个详情窗口
+  const modalOpen = editingDraft !== null || importOpen;
   useEffect(() => {
-    const isOpen = editingDraft !== null;
-    onModalOpenChange?.(isOpen);
-    if (!isOpen) return;
+    onModalOpenChange?.(modalOpen);
+    if (!modalOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setEditingDraft(null);
+        if (editingDraft !== null) {
+          setEditingDraft(null);
+        } else {
+          setImportOpen(false);
+          setImportResult(null);
+          setImportError(null);
+          setImportText('');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [editingDraft, onModalOpenChange]);
+  }, [modalOpen, editingDraft, onModalOpenChange]);
 
   useEffect(() => {
     return () => {
@@ -254,19 +303,26 @@ export function WatchlistPanel({
     }
   };
 
+  const applyReorder = async (symbols: string[]): Promise<boolean> => {
+    setErrorMsg(null);
+    setFeedbackMsg(null);
+    try {
+      const next = await window.api.reorderWatchlist(symbols);
+      onWatchlistChanged(next);
+      return true;
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  };
+
   const handleMove = async (index: number, delta: -1 | 1) => {
     const targetIdx = index + delta;
     if (targetIdx < 0 || targetIdx >= watchlistRows.length) return;
-    setErrorMsg(null);
-    try {
-      const symbols = watchlistRows.map((w) => w.symbol);
-      const [moved] = symbols.splice(index, 1);
-      symbols.splice(targetIdx, 0, moved);
-      const next = await window.api.reorderWatchlist(symbols);
-      onWatchlistChanged(next);
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    }
+    const symbols = watchlistRows.map((w) => w.symbol);
+    const [moved] = symbols.splice(index, 1);
+    symbols.splice(targetIdx, 0, moved);
+    await applyReorder(symbols);
   };
 
   const handleDropOn = async (targetSymbol: string) => {
@@ -284,12 +340,112 @@ export function WatchlistPanel({
     const [moved] = symbols.splice(fromIdx, 1);
     symbols.splice(toIdx, 0, moved);
     setDraggingSymbol(null);
+    await applyReorder(symbols);
+  };
+
+  const handleMoveToEdge = async (symbol: string, edge: 'top' | 'bottom') => {
+    const symbols = watchlistRows.map((w) => w.symbol);
+    const nextSymbols = moveSymbolToEdge(symbols, symbol, edge);
+    if (nextSymbols.every((value, index) => value === symbols[index])) return;
+    if (await applyReorder(nextSymbols)) {
+      const row = watchlistRows.find((item) => item.symbol === symbol);
+      const label = row?.name ?? symbol;
+      setFeedbackMsg(edge === 'top' ? `已将 ${label} 置顶` : `已将 ${label} 置底`);
+    }
+  };
+
+  const handleQuickSort = async (mode: WatchlistQuickSortMode) => {
+    if (watchlistRows.length < 2) return;
+    const metrics = new Map<string, WatchlistSortMetric>();
+    for (const stock of market?.watchlist ?? []) {
+      metrics.set(stock.symbol, {
+        changePct: stock.quote?.changePct ?? null,
+        turnover: stock.quote?.turnover ?? null,
+      });
+    }
+    const symbols = sortWatchlistSymbols(watchlistRows, metrics, mode);
+    if (symbols.every((value, index) => value === watchlistRows[index]?.symbol)) {
+      setFeedbackMsg('当前已是该排序顺序');
+      return;
+    }
+    if (await applyReorder(symbols)) {
+      const labels: Record<WatchlistQuickSortMode, string> = {
+        symbol: '代码升序',
+        name: '名称升序',
+        changePct: '涨幅降序',
+        turnover: '成交额降序',
+      };
+      setFeedbackMsg(`已按${labels[mode]}重新排序`);
+    }
+  };
+
+  const handleHighlightChange = async (symbol: string, color: WatchlistHighlightColor | null) => {
     setErrorMsg(null);
     try {
-      const next = await window.api.reorderWatchlist(symbols);
+      const next = await window.api.updateWatchlistItem({ symbol, highlightColor: color });
       onWatchlistChanged(next);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setErrorMsg(null);
+    setFeedbackMsg(null);
+    try {
+      const result = await window.api.exportWatchlistFile();
+      if (!result.canceled && result.filePath) {
+        setFeedbackMsg(`已导出 ${result.count} 只自选股 → ${result.filePath}`);
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleImportFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setImportError('文件过大（最大 2 MB）');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setImportText(text);
+      setImportResult(null);
+      setImportError(null);
+    } catch (err: unknown) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleImportSubmit = async () => {
+    if (importing) return;
+    const entries = importParsed.entries;
+    if (entries.length === 0) {
+      setImportError('没有可导入的有效条目，请检查输入内容');
+      return;
+    }
+    setImporting(true);
+    setImportError(null);
+    try {
+      const result = await window.api.importWatchlist({
+        entries,
+        mode: importMode,
+        updateExisting: importUpdateExisting,
+      });
+      onWatchlistChanged(result.list);
+      setImportResult(result);
+      setImportText('');
+    } catch (err: unknown) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -454,8 +610,69 @@ export function WatchlistPanel({
       {/* 自选股管理表 */}
       <section className="panel-card">
         <h2 className="panel-title">
-          <span>已监控自选股（共 {watchlistRows.length} 只 · 支持拖拽或按钮排序）</span>
+          <span>已监控自选股（共 {watchlistRows.length} 只 · 支持拖拽 / 按钮排序与行高亮）</span>
         </h2>
+
+        <div className="watchlist-toolbar">
+          <div className="watchlist-toolbar-group" role="group" aria-label="快速排序">
+            <span className="watchlist-toolbar-label">快速排序</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={watchlistRows.length < 2}
+              title="按代码升序排列（会覆盖当前手动顺序）"
+              onClick={() => void handleQuickSort('symbol')}
+            >
+              代码
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={watchlistRows.length < 2}
+              title="按名称升序排列（会覆盖当前手动顺序）"
+              onClick={() => void handleQuickSort('name')}
+            >
+              名称
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={watchlistRows.length < 2}
+              title="按涨幅从高到低排列，无行情数据排在末尾"
+              onClick={() => void handleQuickSort('changePct')}
+            >
+              涨幅↓
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={watchlistRows.length < 2}
+              title="按成交额从高到低排列，无行情数据排在末尾"
+              onClick={() => void handleQuickSort('turnover')}
+            >
+              成交额↓
+            </button>
+          </div>
+          <div className="watchlist-toolbar-group">
+            <button type="button" className="btn btn-sm btn-accent" onClick={openImportModal}>
+              批量添加 / 导入
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={exporting}
+              title="导出包含提醒开关、自定义阈值与高亮设置的 JSON 备份"
+              onClick={() => void handleExport()}
+            >
+              {exporting ? '导出中…' : '导出 JSON'}
+            </button>
+          </div>
+        </div>
+        {feedbackMsg && (
+          <div className="watchlist-feedback" role="status">
+            {feedbackMsg}
+          </div>
+        )}
 
         {watchlistRows.length === 0 ? (
           <div style={{ color: 'var(--text-secondary)', fontSize: '12px', padding: '12px 0' }}>
@@ -471,11 +688,14 @@ export function WatchlistPanel({
               const badge = formatVolumeState(snap?.metrics?.volumeState);
               const hasCustom = Boolean(row.customThresholdsJson);
               const toneClass = getSignedToneClass(pct);
+              const highlightStyle = getWatchlistHighlightStyle(row.highlightColor);
+              const highlighted = Boolean(highlightStyle);
 
               return (
                 <div
                   key={row.symbol}
-                  className={`watchlist-manage-row ${draggingSymbol === row.symbol ? 'dragging' : ''}`}
+                  className={`watchlist-manage-row ${draggingSymbol === row.symbol ? 'dragging' : ''} ${highlighted ? 'watchlist-manage-row-highlighted' : ''}`}
+                  style={highlightStyle}
                   draggable
                   onDragStart={() => setDraggingSymbol(row.symbol)}
                   onDragOver={(e) => e.preventDefault()}
@@ -490,7 +710,14 @@ export function WatchlistPanel({
                     onClick={() => onJumpToChart(row.symbol)}
                     title="点击查看该股分时能量图"
                   >
-                    <strong>{row.name}</strong>
+                    <strong>
+                      {highlighted && (
+                        <span className="wl-highlight-star" aria-label="已高亮">
+                          ★{' '}
+                        </span>
+                      )}
+                      {row.name}
+                    </strong>
                     <span className="muted-mono">{row.symbol}</span>
                   </div>
                   <div className="wl-col-quote">
@@ -502,6 +729,25 @@ export function WatchlistPanel({
                     <span className={`badge badge-compact badge-${badge.tone}`}>{badge.label}</span>
                   </div>
                   <div className="wl-col-actions">
+                    <select
+                      className="text-input wl-highlight-select"
+                      aria-label={`${row.name} 高亮设置`}
+                      title="高亮设置：选中颜色后在自选股管理、HUD 与详情页突出显示"
+                      value={row.highlightColor ?? ''}
+                      onChange={(e) =>
+                        void handleHighlightChange(
+                          row.symbol,
+                          e.target.value ? (e.target.value as WatchlistHighlightColor) : null
+                        )
+                      }
+                    >
+                      <option value="">不高亮</option>
+                      {WATCHLIST_HIGHLIGHT_COLORS.map((color) => (
+                        <option key={color} value={color}>
+                          ★ {WATCHLIST_HIGHLIGHT_META[color].label}
+                        </option>
+                      ))}
+                    </select>
                     <label className="inline-check" title="单股急放/急缩与价格/涨跌幅提醒开关">
                       <input
                         type="checkbox"
@@ -537,6 +783,24 @@ export function WatchlistPanel({
                     </button>
                     <button
                       type="button"
+                      className="btn btn-sm"
+                      disabled={idx === 0}
+                      title="移到首位"
+                      onClick={() => void handleMoveToEdge(row.symbol, 'top')}
+                    >
+                      置顶
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={idx === watchlistRows.length - 1}
+                      title="移到末位"
+                      onClick={() => void handleMoveToEdge(row.symbol, 'bottom')}
+                    >
+                      置底
+                    </button>
+                    <button
+                      type="button"
                       className="btn btn-sm btn-danger"
                       onClick={() => void handleRemove(row.symbol)}
                     >
@@ -549,6 +813,175 @@ export function WatchlistPanel({
           </div>
         )}
       </section>
+
+      {/* 批量添加 / 导入自选股弹窗 */}
+      {importOpen && (
+        <div className="modal-backdrop" onClick={closeImportModal}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-label="批量添加或导入自选股"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="panel-title">
+              <span>批量添加 / 导入自选股</span>
+              <button type="button" className="icon-btn" onClick={closeImportModal}>
+                ×
+              </button>
+            </h3>
+
+            {importResult ? (
+              <div className="wl-import-result">
+                <div className="wl-import-result-summary">
+                  导入完成：新增 <strong>{importResult.added}</strong> 只 · 更新{' '}
+                  <strong>{importResult.updated}</strong> 只 · 跳过{' '}
+                  <strong>{importResult.skipped}</strong> 只 · 提示{' '}
+                  <strong>{importResult.issues.length}</strong> 条
+                </div>
+                {importResult.issues.length > 0 && (
+                  <ul className="wl-import-issue-list">
+                    {importResult.issues.slice(0, 30).map((issue, index) => (
+                      <li key={`${issue.symbol ?? 'issue'}-${index}`}>
+                        {issue.line !== undefined ? `第 ${issue.line} 行 ` : ''}
+                        {issue.symbol ? `${issue.symbol}：` : ''}
+                        {issue.reason}
+                      </li>
+                    ))}
+                    {importResult.issues.length > 30 && (
+                      <li>… 其余 {importResult.issues.length - 30} 条提示已省略</li>
+                    )}
+                  </ul>
+                )}
+                <div className="modal-footer">
+                  <button type="button" className="btn btn-accent" onClick={closeImportModal}>
+                    完成
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {importError && (
+                  <div className="modal-error-banner" role="alert" style={{ marginBottom: '10px' }}>
+                    ⚠ {importError}
+                  </div>
+                )}
+                <div className="modal-section-title">粘贴标的列表或导出的 JSON 备份</div>
+                <textarea
+                  className="text-input wl-import-textarea"
+                  rows={7}
+                  aria-label="自选股导入内容"
+                  value={importText}
+                  onChange={(e) => {
+                    setImportText(e.target.value);
+                    setImportResult(null);
+                    setImportError(null);
+                  }}
+                  placeholder={
+                    '每行一个标的，例如：\n600519\n300750.SZ 宁德时代\n588170.SH,科创半导体ETF\n也可直接粘贴「导出 JSON」内容'
+                  }
+                />
+                <div className="wl-import-file-row">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    选择文件（JSON / TXT / CSV）
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,.txt,.csv,application/json,text/plain,text/csv"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handleImportFileChange(e)}
+                  />
+                  <span className="wl-import-hint">
+                    纯文本支持 6 位代码（自动推断沪深）、代码+名称；单次最多 500 条
+                  </span>
+                </div>
+
+                {importText.trim() && (
+                  <div className="wl-import-preview">
+                    <div className="wl-import-preview-summary">
+                      已识别有效标的 <strong>{importParsed.entries.length}</strong> 条
+                      {importParsed.issues.length > 0
+                        ? ` · 提示 ${importParsed.issues.length} 条`
+                        : ''}
+                    </div>
+                    {importParsed.entries.length > 0 && (
+                      <div className="wl-import-preview-chips">
+                        {importParsed.entries.slice(0, 24).map((entry) => (
+                          <span key={entry.symbol} className="scope-tag">
+                            {entry.symbol}
+                            {entry.name ? ` ${entry.name}` : ''}
+                          </span>
+                        ))}
+                        {importParsed.entries.length > 24 && (
+                          <span className="scope-tag">… 共 {importParsed.entries.length} 条</span>
+                        )}
+                      </div>
+                    )}
+                    {importParsed.issues.length > 0 && (
+                      <ul className="wl-import-issue-list">
+                        {importParsed.issues.slice(0, 8).map((issue, index) => (
+                          <li key={`${issue.line ?? 'x'}-${index}`}>
+                            {issue.line !== undefined ? `第 ${issue.line} 行 ` : ''}
+                            {issue.symbol ? `${issue.symbol}：` : ''}
+                            {issue.reason}
+                          </li>
+                        ))}
+                        {importParsed.issues.length > 8 && (
+                          <li>… 其余 {importParsed.issues.length - 8} 条提示已省略</li>
+                        )}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                <div className="wl-import-options">
+                  <label className="inline-check">
+                    <input
+                      type="checkbox"
+                      checked={importMode === 'replace'}
+                      onChange={(e) => setImportMode(e.target.checked ? 'replace' : 'merge')}
+                    />
+                    <span>导入前清空现有自选股（完整还原备份；无有效条目时不会清空）</span>
+                  </label>
+                  {importMode === 'merge' && (
+                    <label className="inline-check">
+                      <input
+                        type="checkbox"
+                        checked={importUpdateExisting}
+                        onChange={(e) => setImportUpdateExisting(e.target.checked)}
+                      />
+                      <span>更新已存在标的的名称、提醒开关、阈值与高亮设置</span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={importing}
+                    onClick={closeImportModal}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    disabled={importing || importParsed.entries.length === 0}
+                    onClick={() => void handleImportSubmit()}
+                  >
+                    {importing ? '导入中…' : `确认导入 (${importParsed.entries.length})`}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 单股自定义阈值弹窗 */}
       {editingDraft && (
