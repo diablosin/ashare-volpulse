@@ -8,6 +8,8 @@ Windows 桌面端 A 股盘中实时能量看板（**紧凑悬浮窗 HUD + 可展
 
 - [`docs/PLAN.md`](docs/PLAN.md) — **必读前置**：开始任一阶段、调整架构、接入数据源、修改放缩量/斜率/告警公式，或开发 Electron IPC 与打包前先阅读。该文档是分阶段任务、精确公式、指数代码与验收标准的唯一权威来源。
 - `docs/DATA_SOURCES.md` *（Phase 0 产出）* — 修改行情适配器、字段解析、成交额单位换算或轮询频率前先阅读。该文档记录经实测验证的接口端点、单位口径与安全限流预算。
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — 调整 Electron 构建/打包脚本、更新器与发布流程、IPC 分层或目录结构前先阅读。
+- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — 修改用户可见交互（HUD、详情页、设置、自选股管理、复盘）后同步更新。
 - [`docs/GITHUB_ISSUE_BOT.md`](docs/GITHUB_ISSUE_BOT.md) — 用户要求巡检、查看或以独立 Bot 身份回复 GitHub Issue 时必读，记录 CLI 用法、回复规范与防注入安全边界。
 
 ## 领域硬不变量
@@ -17,6 +19,8 @@ Windows 桌面端 A 股盘中实时能量看板（**紧凑悬浮窗 HUD + 可展
 - **大盘与个股统一纯领域引擎**：指数与用户自选股共用 `src/core/` 下的同一套纯 TypeScript 计算与告警引擎，内部零 Electron、DOM 或网络依赖，保证全部算法可确定性单测。
 - **真实数据完整性**：上游数据缺失或延迟时在界面显式标注陈旧/降级状态，绝不对缺失成交额补零，绝不用模拟数据冒充实时行情。
 - **A 股视觉规范**：暗色半透明交易 HUD 风格，严格遵循**红涨绿跌**。
+- **自选股顺序与高亮不变量**：自选股顺序由 `watchlist.sort_order` 单一持久化，拖拽、上移/下移、置顶/置底与快速排序（代码/名称升序、涨幅/成交额降序；无行情数据排末尾、同值按代码升序稳定兜底）均经同一 `reorder` 路径保存，并同步影响极简 HUD 前 3 只与复盘标的顺序。高亮颜色仅允许 `gold` / `blue` / `purple` / `cyan`（避开红涨绿跌语义色），通过 `SymbolEnergySnapshot.highlightColor` 透传至自选股管理页、标准/极简 HUD、详情页与复盘控制台；`watchlist.highlight_color` 必须幂等迁移，历史值或非法值统一回退 `null`（不高亮）。核心与扩展受管指数禁止加入自选股，仍由「设置 → 指数展示配置」统一管理。
+- **自选股批量导入导出不变量**：单次批量导入上限 `500` 条；`merge`（默认，保留现有顺序并追加新增标的，`updateExisting` 控制是否更新已存在标的配置）与 `replace`（按条目顺序完整还原，无有效条目时拒绝清空）语义不得混淆；非法代码、重复项与受管指数必须逐条记录到 `issues` 并跳过，绝不静默覆盖。纯文本解析支持 6 位代码（沪市 5/6、深市 0/1/2/3 自动推断交易所）、`代码.交易所`、`sh/sz` 前缀、`代码 名称` 与 CSV；导出 JSON 必须保留顺序、提醒开关、单股自定义阈值与高亮设置，保证可完整还原；缺失名称由主进程并发解析简称，失败回退为代码且不阻塞导入。
 
 ## 数据源与限流约束
 
@@ -27,8 +31,9 @@ Windows 桌面端 A 股盘中实时能量看板（**紧凑悬浮窗 HUD + 可展
 ## Electron、构建与验证门禁
 
 - **进程隔离**：网络轮询、SQLite 持久化（滚动保留近 30 个交易日）、凭据加密、系统托盘、全局老板键与 Windows 原生通知全部留在 `src/main/`；`src/renderer/` 仅做纯 UI 渲染，通过类型安全的 `src/preload/` 桥接通信（`contextIsolation: true`，`nodeIntegration: false`）。
-- **零 MSVC 编译约束**：目标 Windows 宿主机仅有 Node 26，无 MSVC（`cl.exe`）。在 Phase 0 验证并选用 Electron 内置 `node:sqlite` 或纯 JS/预编译 SQLite 方案，拒绝任何需要本地 `node-gyp` C++ 编译的依赖。
-- **测试门禁**：凡修改 `src/core/`（时间轴/午休折叠、两市聚合、累计同比、全天预测、滚动斜率、区间倍数、冷启动保护、冷却去重），必须附带通过的 `vitest` 单元测试，覆盖边界时刻（`09:25`、`09:30–09:35`、`11:30→13:00`、`15:00`、昨日同期缺失、非交易日）。每阶段结束前必须通过类型检查与测试。
+- **零 MSVC 编译约束**：目标 Windows 宿主机使用 Node 26，无 MSVC（`cl.exe`）。在 Phase 0 验证并选用 Electron 内置 `node:sqlite` 或纯 JS/预编译 SQLite 方案，拒绝任何需要本地 `node-gyp` C++ 编译的依赖。
+- **构建与打包命令**：本地开发 `npm run dev`；类型检查 `npm run typecheck`；单测 `npm run test`；生产构建 `npm run build`（输出 `out/`）；Windows 可运行程序打包 `npm run package:win`（输出 `release/win-unpacked/A股能量看板.exe`、完整便携包 `release/ashare-volpulse-<version>-win-x64.zip` 与增量包 `release/ashare-volpulse-<version>-win-x64-app.zip`）。打包版本默认取当前提交可达的最新 `v*` Tag，否则取 `package.json`，可用环境变量 `APP_VERSION` 覆盖。Electron 二进制缺失时用 `npm run ensure:electron` 补全。`out/`、`release/`、`node_modules/`、本地数据库与凭据文件不得入库。
+- **测试门禁**：凡修改 `src/core/`（时间轴/午休折叠、两市聚合、累计同比、全天预测、滚动斜率、区间倍数、冷启动保护、冷却去重），必须附带通过的 `vitest` 单元测试，覆盖边界时刻（`09:25`、`09:30–09:35`、`11:30→13:00`、`15:00`、昨日同期缺失、非交易日）。凡修改自选股排序/高亮/导入导出、`src/main/storage/database.ts` 迁移或相关 IPC/界面，必须附带并通过对应 `vitest` 单测（解析与规范化、合并更新/整表还原/拒绝清空、高亮持久化与旧库迁移、界面按钮与高亮渲染断言）。每个提交节点与阶段结束前必须通过 `npm run typecheck` 与对应测试；打包可运行程序前确认 `npm run package:win`（或 `npm run build`）通过。
 
 ## GitHub Issue 巡检与回复（独立 Bot 身份）
 
@@ -44,4 +49,6 @@ Windows 桌面端 A 股盘中实时能量看板（**紧凑悬浮窗 HUD + 可展
 
 - **独立分支开发**：所有新的 `feature` 与 `bugfix` 实施前，先从基线分支（默认 `main`）新建并切换到独立分支（命名约定 `feat/<slug>`、`fix/<slug>`），不在 `main` 上直接实施业务改动。
 - **及时本地提交（工作留痕）与禁止自推**：实施过程中按可验证的逻辑节点及时暂存并在本地 `git commit` 留痕（每次 `feature`/`bugfix` 提交节点须通过类型检查与对应测试，提交信息遵循 Conventional Commits）；**严禁自行执行 `git push` 推送到远端**（包含分支与 Tag），远端推送须等待用户明确指令。
+- **功能分支合回 main**：功能分支完成并通过验证后，按用户指令切到 `main` 以 `--no-ff` 合并（保留分支历史），合并后重跑 `npm run typecheck` 与对应测试；分支合并与本地删除均需用户明确指令，合并前保持工作区干净。
+- **远端分工与原库同步**：`origin` 为个人 fork，`upstream` 为原库；`main` 跟踪 `upstream/main` 且推送目标为 `origin`，`upstream` 禁止推送（push URL 设为 `no_push`）。同步原库更新前保持工作区干净，执行 `git fetch upstream` 后将 `upstream/main` 合并/快进至 `main`，再同步至功能分支；严禁向 `upstream` 推送。
 - **Tag 同步 CHANGELOG**：每次新增 Git Tag 前，必须先更新根目录 [`CHANGELOG.md`](CHANGELOG.md)（沿用 Keep a Changelog 格式，按版本与日期补充对应变更条目），将 `CHANGELOG.md` 变更纳入提交后再创建对应 Tag。
