@@ -31,6 +31,7 @@ describe('ShellSettingsStore', () => {
       bossKey: 'Alt+Shift+A',
       autoLaunch: false,
       hudMode: 'standard',
+      hudMinimalAutoScroll: true,
     });
   });
 
@@ -47,6 +48,7 @@ describe('ShellSettingsStore', () => {
     expect(store.setBossKey('  Ctrl+Shift+M  ')).toBe('Ctrl+Shift+M');
     expect(store.setAutoLaunch(true)).toBe(true);
     expect(store.setHudMode('minimal')).toBe('minimal');
+    expect(store.setHudMinimalAutoScroll(false)).toBe(false);
 
     // 模拟重启后从同一 SQLite 重新读取
     const reloaded = new ShellSettingsStore(db).load();
@@ -60,6 +62,7 @@ describe('ShellSettingsStore', () => {
       bossKey: 'Ctrl+Shift+M',
       autoLaunch: true,
       hudMode: 'minimal',
+      hudMinimalAutoScroll: false,
     });
 
     // 恢复 100% 缩放后，超界尺寸写入自动钳制到 [MIN, MAX]

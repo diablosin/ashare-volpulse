@@ -83,6 +83,8 @@ const api: PreloadApi = {
   setHudMode: (mode: HudMode) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_SET_HUD_MODE, mode),
   setUiZoomFactor: (zoomFactor: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHELL_SET_UI_ZOOM_FACTOR, zoomFactor),
+  setHudMinimalAutoScroll: (enabled: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHELL_SET_HUD_MINIMAL_AUTO_SCROLL, enabled),
   setDetailModalOpen: (open: boolean) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHELL_SET_DETAIL_MODAL_OPEN, open),
   retryTray: () => ipcRenderer.invoke(IPC_CHANNELS.SHELL_RETRY_TRAY),

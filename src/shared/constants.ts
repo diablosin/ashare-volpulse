@@ -331,6 +331,7 @@ export const SETTING_BOSS_KEY = 'shell.bossKey';
 export const SETTING_AUTO_LAUNCH = 'shell.autoLaunch';
 export const SETTING_HUD_MODE = 'shell.hudMode';
 export const SETTING_UI_ZOOM_FACTOR = 'shell.uiZoomFactor';
+export const SETTING_HUD_MINIMAL_AUTO_SCROLL = 'shell.hudMinimalAutoScroll';
 export const SETTING_MONITOR_CONFIG = 'monitor.config';
 export const SETTING_AUTO_CHECK_UPDATE = 'update.autoCheckOnStartup';
 export const SETTING_UPDATE_MIRROR_PREFERENCE = 'update.mirrorPreference';
@@ -423,7 +424,7 @@ export const UI_ZOOM_STEP = 0.05;
 export const UI_ZOOM_PRESETS = [0.9, 1.0, 1.15, 1.25, 1.4, 1.5] as const;
 export const DEFAULT_BOSS_KEY = 'Alt+Shift+A';
 export const DEFAULT_HUD_MODE = 'standard' as const;
-export const HUD_MINIMAL_WATCHLIST_LIMIT = 3;
+export const DEFAULT_HUD_MINIMAL_AUTO_SCROLL = true;
 
 /** 将界面缩放因子钳制到 [0.85, 1.50] 并对齐 0.05（5%）步进；非法值回退默认 1.0 */
 export function clampUiZoomFactor(value: number): number {
@@ -457,7 +458,7 @@ export const HUD_MIN_HEIGHT = 360;
 export const HUD_MAX_WIDTH = 720;
 export const HUD_MAX_HEIGHT = 960;
 export const HUD_MINIMAL_WIDTH = 320;
-export const HUD_MINIMAL_HEIGHT = 212;
+export const HUD_MINIMAL_HEIGHT = 202;
 export const DETAIL_DEFAULT_WIDTH = 960;
 export const DETAIL_DEFAULT_HEIGHT = 640;
 export const DETAIL_MIN_WIDTH = 780;

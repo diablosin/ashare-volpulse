@@ -1,11 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  HudContent,
-  selectMinimalWatchlist,
-  type HudContentProps,
-} from '../../src/renderer/src/hud/HudView';
+import { HudContent, type HudContentProps } from '../../src/renderer/src/hud/HudView';
 import type {
   AlertDispatchPayload,
   DesktopShellState,
@@ -88,6 +84,7 @@ function makeShellState(
       bossKey: 'Alt+Shift+A',
       autoLaunch: false,
       hudMode,
+      hudMinimalAutoScroll: true,
     },
     bossKeyStatus: {
       accelerator: 'Alt+Shift+A',
@@ -193,6 +190,7 @@ function renderHud(overrides?: Partial<HudContentProps>): string {
     watchlistExpanded: true,
     onToggleWatchlistExpanded: vi.fn(),
     onSetHudMode: vi.fn(),
+    onSetHudMinimalAutoScroll: vi.fn(),
     onSetAlwaysOnTop: vi.fn(),
     onSetMuted: vi.fn(),
     onOpenDetail: vi.fn(),
@@ -206,26 +204,7 @@ function renderHud(overrides?: Partial<HudContentProps>): string {
 }
 
 describe('HUD minimal mode', () => {
-  it('selects at most 3 watchlist stocks in order without padding', () => {
-    const stocks = [
-      makeStock('600519.SH', '贵州茅台', 1580, 1.2),
-      makeStock('300750.SZ', '宁德时代', 212, -0.5),
-      makeStock('000001.SZ', '平安银行', 11.4, 0.2),
-      makeStock('601318.SH', '中国平安', 48.2, 2.1),
-    ];
-    expect(selectMinimalWatchlist([])).toEqual([]);
-    expect(selectMinimalWatchlist(stocks.slice(0, 2)).map((s) => s.name)).toEqual([
-      '贵州茅台',
-      '宁德时代',
-    ]);
-    expect(selectMinimalWatchlist(stocks).map((s) => s.name)).toEqual([
-      '贵州茅台',
-      '宁德时代',
-      '平安银行',
-    ]);
-  });
-
-  it('renders only market total + top 3 stocks and hides indices, footer, and extra buttons in minimal mode', () => {
+  it('renders market total + all watchlist stocks with auto-scroll toggle and hides indices, footer, and extra buttons in minimal mode', () => {
     const html = renderHud({
       shell: makeShellState('minimal'),
       market: makeMarketState(),
@@ -237,10 +216,13 @@ describe('HUD minimal mode', () => {
     expect(html).toContain('贵州茅台');
     expect(html).toContain('宁德时代');
     expect(html).toContain('平安银行');
+    expect(html).toContain('中国平安');
+    expect(html).toContain('东方财富');
+    expect(html).toContain('自选 5 只');
+    expect(html).toContain('个股滚动');
+    expect(html).toContain('checked=""');
 
-    // 超出 3 条的自选股、四大核心指数、底部状态栏与管理栏必须隐藏
-    expect(html).not.toContain('中国平安');
-    expect(html).not.toContain('东方财富');
+    // 四大核心指数、底部状态栏与管理栏必须隐藏
     expect(html).not.toContain('上证指数');
     expect(html).not.toContain('深证成指');
     expect(html).not.toContain('创业板指');
@@ -277,7 +259,7 @@ describe('HUD minimal mode', () => {
     expect(degradedHtml).not.toContain('0 元');
   });
 
-  it('keeps all 3 stocks and overlays pulse/alert banner in minimal mode, and preserves full layout in standard mode', () => {
+  it('keeps all watchlist stocks and overlays pulse/alert banner in minimal mode, and preserves full layout in standard mode', () => {
     const alertPayload: AlertDispatchPayload = {
       id: 1,
       symbol: 'MARKET_TOTAL',
@@ -304,6 +286,8 @@ describe('HUD minimal mode', () => {
     expect(minimalAlertHtml).toContain('贵州茅台');
     expect(minimalAlertHtml).toContain('宁德时代');
     expect(minimalAlertHtml).toContain('平安银行');
+    expect(minimalAlertHtml).toContain('中国平安');
+    expect(minimalAlertHtml).toContain('东方财富');
 
     const standardHtml = renderHud({
       shell: makeShellState('standard'),

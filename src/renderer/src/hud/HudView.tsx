@@ -5,7 +5,6 @@ import {
   resolveThresholdAlertTone,
 } from '../../../core/thresholdAlertEngine';
 import {
-  HUD_MINIMAL_WATCHLIST_LIMIT,
   MARKET_TOTAL_SYMBOL,
   PLUGIN_GLOBAL_MAX_BADGES_PER_SYMBOL,
 } from '../../../shared/constants';
@@ -22,7 +21,6 @@ import type {
   MarketDashboardState,
   MonitorConfig,
   OpenDetailOptions,
-  SymbolEnergySnapshot,
 } from '../../../shared/types';
 import { playAlertSound } from '../audio/alertSound';
 import { ZoomToast } from '../components/ZoomToast';
@@ -46,14 +44,6 @@ import {
 } from '../utils/format';
 
 const PULSE_DURATION_MS = 6000;
-
-/** 极简模式仅按当前自选股顺序取前 N 条（默认 3 条），不补占位假数据 */
-export function selectMinimalWatchlist(
-  items: readonly SymbolEnergySnapshot[],
-  limit = HUD_MINIMAL_WATCHLIST_LIMIT
-): SymbolEnergySnapshot[] {
-  return items.slice(0, Math.max(0, limit));
-}
 
 export interface HudAlertPresentation {
   pulseClass: string;
@@ -156,6 +146,7 @@ export interface HudContentProps {
   onQuitApp?: () => void;
   onToggleWatchlistExpanded: () => void;
   onSetHudMode: (mode: HudMode) => void;
+  onSetHudMinimalAutoScroll: (enabled: boolean) => void;
   onSetAlwaysOnTop: (alwaysOnTop: boolean) => void;
   onSetMuted: (muted: boolean) => void;
   onOpenDetail: (options?: OpenDetailOptions) => void;
@@ -178,6 +169,7 @@ export function HudContent({
   onQuitApp,
   onToggleWatchlistExpanded,
   onSetHudMode,
+  onSetHudMinimalAutoScroll,
   onSetAlwaysOnTop,
   onSetMuted,
   onOpenDetail,
@@ -225,7 +217,157 @@ export function HudContent({
         : '';
 
   const watchlistItems = market?.watchlist ?? [];
-  const minimalStocks = selectMinimalWatchlist(watchlistItems);
+  const autoScrollEnabled = shell?.settings.hudMinimalAutoScroll ?? true;
+  const stockListRef = useRef<HTMLDivElement | null>(null);
+
+  // 极简模式自选股列表自动滚动：每 3 秒平滑上移一条，列表复制一份实现首尾无缝衔接；
+  // 悬停暂停便于点击，滚轮操作后短暂暂停。
+  const [minimalLooping, setMinimalLooping] = useState(false);
+
+  useEffect(() => {
+    if (!isMinimal || !autoScrollEnabled) {
+      setMinimalLooping(false);
+      return;
+    }
+    const el = stockListRef.current;
+    if (!el) return;
+
+    const rows = el.querySelectorAll<HTMLElement>('[data-quote-row]');
+    const firstRow = rows[0];
+    if (!firstRow) {
+      setMinimalLooping(false);
+      return;
+    }
+
+    // 首次挂载只有一份列表：仅在内容超出可视高度时才追加循环副本
+    if (!minimalLooping) {
+      const lastRow = rows[rows.length - 1];
+      const contentHeight = lastRow.offsetTop + lastRow.offsetHeight - firstRow.offsetTop;
+      if (contentHeight <= el.clientHeight + 2) return;
+      setMinimalLooping(true);
+      return;
+    }
+
+    const loopStartRow = el.querySelector<HTMLElement>('[data-quote-loop-start]');
+    if (!loopStartRow) return;
+    const loopHeight = loopStartRow.offsetTop - firstRow.offsetTop;
+    if (loopHeight <= el.clientHeight + 2) {
+      setMinimalLooping(false);
+      return;
+    }
+
+    const STEP_HOLD_MS = 3000;
+    const STEP_ANIM_MS = 320;
+    const WHEEL_PAUSE_MS = 3000;
+    let rafId = 0;
+    let lastTs = 0;
+    let position = el.scrollTop % loopHeight;
+    let acc = 0;
+    let hovering = false;
+    let pauseUntil = 0;
+    let animFrom = 0;
+    let animTo = 0;
+    let animStart = 0;
+
+    const step = (ts: number) => {
+      rafId = requestAnimationFrame(step);
+      const dt = lastTs === 0 ? 0 : Math.min(ts - lastTs, 100);
+      lastTs = ts;
+
+      if (animStart !== 0) {
+        const t = Math.min(1, (ts - animStart) / STEP_ANIM_MS);
+        const eased = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+        position = animFrom + (animTo - animFrom) * eased;
+        el.scrollTop = position;
+        if (t >= 1) {
+          animStart = 0;
+          if (position >= loopHeight - 0.5) {
+            // 副本与正本逐像素一致，瞬间回卷不产生可见跳动
+            position -= loopHeight;
+            el.scrollTop = position;
+          }
+        }
+        return;
+      }
+
+      if (Math.abs(el.scrollTop - position) > 1) {
+        position = el.scrollTop;
+        acc = 0;
+      }
+      if (hovering || ts < pauseUntil) return;
+
+      acc += dt;
+      if (acc < STEP_HOLD_MS) return;
+      acc = 0;
+      animFrom = position;
+      animTo =
+        position +
+        (rows[1] ? rows[1].offsetTop - firstRow.offsetTop : firstRow.offsetHeight + 1);
+      animStart = ts;
+    };
+
+    const onWheel = () => {
+      animStart = 0;
+      position = el.scrollTop;
+      acc = 0;
+      pauseUntil = performance.now() + WHEEL_PAUSE_MS;
+    };
+    const onPointerEnter = () => {
+      hovering = true;
+    };
+    const onPointerLeave = () => {
+      hovering = false;
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('pointerenter', onPointerEnter);
+    el.addEventListener('pointerleave', onPointerLeave);
+    rafId = requestAnimationFrame(step);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('pointerenter', onPointerEnter);
+      el.removeEventListener('pointerleave', onPointerLeave);
+    };
+  }, [isMinimal, autoScrollEnabled, watchlistItems.length, minimalLooping]);
+
+  const renderQuoteRow = (
+    item: (typeof watchlistItems)[number],
+    duplicate: boolean,
+    index: number
+  ) => {
+    const price = resolveSymbolPrice(item);
+    const pct = resolveSymbolChangePct(item);
+    const turnover = resolveSymbolTurnover(item);
+    const badge = formatVolumeState(item.metrics?.volumeState);
+    const toneClass = getSignedToneClass(pct);
+    return (
+      <div
+        key={`${duplicate ? 'loop' : 'main'}-${item.symbol}`}
+        className="hud-quote-row hud-quote-row-minimal"
+        data-quote-row
+        data-quote-loop-start={duplicate && index === 0 ? true : undefined}
+        aria-hidden={duplicate || undefined}
+        onClick={() => onOpenDetail({ symbol: item.symbol, tab: 'chart' })}
+        title={`点击查看 ${item.name} (${item.symbol}) 分时能量图`}
+      >
+        <div className="hud-quote-name">
+          <span className="quote-title">{item.name}</span>
+        </div>
+        <span className="hud-quote-price">{formatPrice(price, item.symbol)}</span>
+        <span className={`hud-quote-pct ${toneClass}`}>{formatSignedPct(pct, 2)}</span>
+        <span className="hud-quote-turn">
+          {turnover !== null ? formatTurnover(turnover) : '降级'}
+        </span>
+        <span
+          className={`badge badge-compact badge-${item.degraded && turnover === null ? 'warn' : badge.tone}`}
+        >
+          {item.degraded && turnover === null ? '降级' : badge.label}
+        </span>
+      </div>
+    );
+  };
 
   if (isMinimal) {
     return (
@@ -350,9 +492,9 @@ export function HudContent({
             </div>
           </div>
 
-          {/* 极简自选股列表：最多展示前 3 条，隐藏管理栏与滚动条 */}
-          <div className="hud-minimal-stocks no-drag">
-            {minimalStocks.length === 0 ? (
+          {/* 极简自选股列表：展示全部自选股，超出可视高度时纵向滚动，隐藏管理栏 */}
+          <div className="hud-minimal-stocks no-drag" ref={stockListRef}>
+            {watchlistItems.length === 0 ? (
               <div
                 className="hud-watchlist-empty hud-watchlist-empty-minimal"
                 onClick={() => onOpenDetail({ tab: 'watchlist' })}
@@ -360,39 +502,36 @@ export function HudContent({
                 暂无自选股，点击添加
               </div>
             ) : (
-              minimalStocks.map((item) => {
-                const price = resolveSymbolPrice(item);
-                const pct = resolveSymbolChangePct(item);
-                const turnover = resolveSymbolTurnover(item);
-                const badge = formatVolumeState(item.metrics?.volumeState);
-                const toneClass = getSignedToneClass(pct);
-                return (
-                  <div
-                    key={item.symbol}
-                    className="hud-quote-row hud-quote-row-minimal"
-                    onClick={() => onOpenDetail({ symbol: item.symbol, tab: 'chart' })}
-                    title={`点击查看 ${item.name} (${item.symbol}) 分时能量图`}
-                  >
-                    <div className="hud-quote-name">
-                      <span className="quote-title">{item.name}</span>
-                    </div>
-                    <span className="hud-quote-price">{formatPrice(price, item.symbol)}</span>
-                    <span className={`hud-quote-pct ${toneClass}`}>{formatSignedPct(pct, 2)}</span>
-                    <span className="hud-quote-turn">
-                      {turnover !== null ? formatTurnover(turnover) : '降级'}
-                    </span>
-                    <span
-                      className={`badge badge-compact badge-${item.degraded && turnover === null ? 'warn' : badge.tone}`}
-                    >
-                      {item.degraded && turnover === null ? '降级' : badge.label}
-                    </span>
-                  </div>
-                );
-              })
+              <>
+                {watchlistItems.map((item, index) => renderQuoteRow(item, false, index))}
+                {minimalLooping &&
+                  watchlistItems.map((item, index) => renderQuoteRow(item, true, index))}
+              </>
             )}
           </div>
 
-          {/* 告警横幅：底部悬浮叠加展示，避免挤出第 3 条个股 */}
+          {watchlistItems.length > 0 && (
+            <div className="hud-minimal-scroll-row no-drag">
+              <span className="hud-minimal-count">自选 {watchlistItems.length} 只</span>
+              <label
+                className="hud-minimal-scroll-toggle"
+                title={
+                  autoScrollEnabled
+                    ? '每 3 秒上移一条，悬停暂停；关闭后停止自动滚动，仍可滚轮手动浏览'
+                    : '开启后每 3 秒上移一条，首尾无缝循环浏览全部自选股'
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={autoScrollEnabled}
+                  onChange={(event) => onSetHudMinimalAutoScroll(event.target.checked)}
+                />
+                <span>个股滚动</span>
+              </label>
+            </div>
+          )}
+
+          {/* 告警横幅：底部悬浮叠加展示，避免挤压个股列表 */}
           {activeAlert && (
             <div
               className={`hud-alert-banner hud-alert-banner-minimal no-drag ${alertPresentation.bannerClass}`}
@@ -434,7 +573,7 @@ export function HudContent({
             <button
               type="button"
               className="icon-btn"
-              title="切换极简模式（仅显示沪深总成交与前 3 条个股）"
+              title="切换极简模式（仅显示沪深总成交与全部自选股）"
               onClick={() => onSetHudMode('minimal')}
             >
               简
@@ -912,6 +1051,9 @@ export function HudView() {
         onQuitApp={() => void window.api.quitApp()}
         onToggleWatchlistExpanded={() => setWatchlistExpanded((v) => !v)}
         onSetHudMode={(mode) => void window.api.setHudMode(mode)}
+        onSetHudMinimalAutoScroll={(enabled) =>
+          void window.api.setHudMinimalAutoScroll(enabled)
+        }
         onSetAlwaysOnTop={(alwaysOnTop) => void window.api.setAlwaysOnTop(alwaysOnTop)}
         onSetMuted={(muted) => void window.api.setMuted(muted)}
         onOpenDetail={(options) => void window.api.openDetail(options)}

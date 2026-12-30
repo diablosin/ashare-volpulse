@@ -23,6 +23,7 @@ function makeShellState(isDev = false): DesktopShellState {
       bossKey: 'Alt+Shift+A',
       autoLaunch: false,
       hudMode: 'standard',
+      hudMinimalAutoScroll: true,
     },
     bossKeyStatus: {
       accelerator: 'Alt+Shift+A',

@@ -88,6 +88,7 @@ export const IPC_CHANNELS = {
   SHELL_SET_HUD_MODE: 'shell:set-hud-mode',
   SHELL_SET_UI_ZOOM_FACTOR: 'shell:set-ui-zoom-factor',
   SHELL_UI_ZOOM_TOAST: 'shell:ui-zoom-toast',
+  SHELL_SET_HUD_MINIMAL_AUTO_SCROLL: 'shell:set-hud-minimal-auto-scroll',
   SHELL_SET_DETAIL_MODAL_OPEN: 'shell:set-detail-modal-open',
   SHELL_RETRY_TRAY: 'shell:retry-tray',
   SHELL_QUIT_APP: 'shell:quit-app',
@@ -178,6 +179,7 @@ export interface PreloadApi {
   setAutoLaunch(enabled: boolean): Promise<DesktopShellState>;
   setHudMode(mode: HudMode): Promise<DesktopShellState>;
   setUiZoomFactor(zoomFactor: number): Promise<DesktopShellState>;
+  setHudMinimalAutoScroll(enabled: boolean): Promise<DesktopShellState>;
   setDetailModalOpen(open: boolean): Promise<void>;
   retryTray(): Promise<DesktopShellState>;
   quitApp(): Promise<void>;

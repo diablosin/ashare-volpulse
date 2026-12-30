@@ -296,6 +296,18 @@ export function updateHudMode(rt: MainRuntimeContainer, mode: HudMode): DesktopS
   return syncShellState(rt);
 }
 
+export function updateHudMinimalAutoScroll(
+  rt: MainRuntimeContainer,
+  enabled: boolean
+): DesktopShellState {
+  if (!rt.settingsStore || !rt.shellSettings) {
+    throw new Error('Desktop shell is not ready.');
+  }
+  const normalized = rt.settingsStore.setHudMinimalAutoScroll(enabled);
+  rt.shellSettings = { ...rt.shellSettings, hudMinimalAutoScroll: normalized };
+  return syncShellState(rt);
+}
+
 export function updateUiZoomFactor(
   rt: MainRuntimeContainer,
   zoomFactor: number

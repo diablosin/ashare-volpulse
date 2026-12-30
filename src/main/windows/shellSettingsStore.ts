@@ -1,5 +1,6 @@
 import {
   DEFAULT_BOSS_KEY,
+  DEFAULT_HUD_MINIMAL_AUTO_SCROLL,
   DEFAULT_HUD_MODE,
   DEFAULT_HUD_OPACITY,
   DEFAULT_UI_ZOOM_FACTOR,
@@ -12,6 +13,7 @@ import {
   SETTING_ALWAYS_ON_TOP,
   SETTING_AUTO_LAUNCH,
   SETTING_BOSS_KEY,
+  SETTING_HUD_MINIMAL_AUTO_SCROLL,
   SETTING_HUD_MODE,
   SETTING_HUD_OPACITY,
   SETTING_HUD_POSITION,
@@ -88,6 +90,7 @@ export class ShellSettingsStore {
     const rawBossKey = this.db.getSetting<unknown>(SETTING_BOSS_KEY);
     const rawAutoLaunch = this.db.getSetting<unknown>(SETTING_AUTO_LAUNCH);
     const rawHudMode = this.db.getSetting<unknown>(SETTING_HUD_MODE);
+    const rawMinimalAutoScroll = this.db.getSetting<unknown>(SETTING_HUD_MINIMAL_AUTO_SCROLL);
 
     const uiZoomFactor =
       typeof rawZoomFactor === 'number'
@@ -108,6 +111,10 @@ export class ShellSettingsStore {
           : DEFAULT_BOSS_KEY,
       autoLaunch: typeof rawAutoLaunch === 'boolean' ? rawAutoLaunch : false,
       hudMode: parseHudMode(rawHudMode),
+      hudMinimalAutoScroll:
+        typeof rawMinimalAutoScroll === 'boolean'
+          ? rawMinimalAutoScroll
+          : DEFAULT_HUD_MINIMAL_AUTO_SCROLL,
     };
   }
 
@@ -165,6 +172,12 @@ export class ShellSettingsStore {
   setHudMode(mode: HudMode): HudMode {
     const normalized = parseHudMode(mode);
     this.db.setSetting(SETTING_HUD_MODE, normalized);
+    return normalized;
+  }
+
+  setHudMinimalAutoScroll(enabled: boolean): boolean {
+    const normalized = Boolean(enabled);
+    this.db.setSetting(SETTING_HUD_MINIMAL_AUTO_SCROLL, normalized);
     return normalized;
   }
 }

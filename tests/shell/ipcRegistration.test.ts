@@ -80,6 +80,7 @@ function createMockIpcHarness(runtime: MainRuntimeContainer = createMockRuntime(
     updateAutoLaunch: () => dummyShellState,
     updateHudMode: () => dummyShellState,
     updateUiZoomFactor: () => dummyShellState,
+    updateHudMinimalAutoScroll: () => dummyShellState,
     createUninstallCleanupContext: () => ({}) as ReturnType<MainIpcContext['createUninstallCleanupContext']>,
     requestQuit: vi.fn(),
   };

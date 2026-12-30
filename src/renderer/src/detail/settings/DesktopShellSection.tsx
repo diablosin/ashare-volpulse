@@ -188,7 +188,7 @@ export function DesktopShellSection({
           <div>
             <div>悬浮窗展示模式</div>
             <div className="setting-desc">
-              极简模式仅展示沪深总成交与前 3 条自选股，并隐藏大部分控制按钮
+              极简模式仅展示沪深总成交与全部自选股（超出高度可滚动），并隐藏大部分控制按钮
             </div>
           </div>
           <div className="segmented-group">

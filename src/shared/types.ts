@@ -479,6 +479,8 @@ export interface DesktopShellSettings {
   bossKey: string;
   autoLaunch: boolean;
   hudMode: HudMode;
+  /** 极简模式下自选股列表是否自动滚动（关闭后仍可手动滚轮浏览） */
+  hudMinimalAutoScroll: boolean;
 }
 
 /** 全局老板键注册状态 */

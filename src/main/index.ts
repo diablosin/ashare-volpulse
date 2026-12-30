@@ -47,6 +47,7 @@ import {
   syncShellState,
   updateAlwaysOnTop,
   updateAutoLaunch,
+  updateHudMinimalAutoScroll,
   updateHudMode,
   updateHudOpacity,
   updateMuted,
@@ -429,6 +430,7 @@ function registerIpc(): void {
     updateAutoLaunch: (enabled) => updateAutoLaunch(runtime, enabled),
     updateHudMode: (mode) => updateHudMode(runtime, mode),
     updateUiZoomFactor: (zoomFactor) => updateUiZoomFactor(runtime, zoomFactor),
+    updateHudMinimalAutoScroll: (enabled) => updateHudMinimalAutoScroll(runtime, enabled),
     createUninstallCleanupContext: () => createUninstallCleanupContext(runtime),
     requestQuit: (options) => requestQuit(runtime, options),
   });

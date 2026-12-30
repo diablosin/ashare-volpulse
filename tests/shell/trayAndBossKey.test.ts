@@ -347,6 +347,7 @@ describe('TrayManager', () => {
         bossKey: 'Alt+Shift+A',
         autoLaunch: false,
         hudMode: 'standard',
+        hudMinimalAutoScroll: true,
       },
       bossKeyStatus: {
         accelerator: 'Alt+Shift+A',
@@ -447,6 +448,7 @@ describe('TrayManager', () => {
           bossKey: 'Alt+Shift+A',
           autoLaunch: false,
           hudMode: 'minimal',
+          hudMinimalAutoScroll: true,
         },
       })
     );

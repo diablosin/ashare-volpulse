@@ -77,6 +77,13 @@ export function registerShellIpcHandlers(ctx: MainIpcContext): void {
     }
   );
 
+  ipcMain.handle(
+    IPC_CHANNELS.SHELL_SET_HUD_MINIMAL_AUTO_SCROLL,
+    (_event, enabled: boolean): DesktopShellState => {
+      return ctx.updateHudMinimalAutoScroll(enabled);
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.SHELL_SET_DETAIL_MODAL_OPEN, (_event, open: boolean): void => {
     runtime.windowManager?.setDetailEscapeSuppressed(Boolean(open));
   });

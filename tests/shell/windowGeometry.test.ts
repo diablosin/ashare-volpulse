@@ -277,9 +277,15 @@ describe('windowGeometry', () => {
     expect(stepUiZoomFactor(0.85, -1)).toBe(0.85);
     expect(formatUiZoomPct(1.15)).toBe(115);
 
-    // 极简模式随倍率等比联动尺寸（125% -> 400x265；150% -> 480x318）
-    expect(getHudSizeForMode('minimal', null, 1.25)).toEqual({ width: 400, height: 265 });
-    expect(getHudSizeForMode('minimal', null, 1.5)).toEqual({ width: 480, height: 318 });
+    // 极简模式随倍率等比联动尺寸（125% -> 400x253；150% -> 480x303）
+    expect(getHudSizeForMode('minimal', null, 1.25)).toEqual({
+      width: 400,
+      height: Math.round(HUD_MINIMAL_HEIGHT * 1.25),
+    });
+    expect(getHudSizeForMode('minimal', null, 1.5)).toEqual({
+      width: 480,
+      height: Math.round(HUD_MINIMAL_HEIGHT * 1.5),
+    });
     expect(getHudMinSizeForMode('standard', 1.25)).toEqual({ width: 425, height: 450 });
     expect(getHudMaxSizeForMode('standard', 1.25)).toEqual({ width: 900, height: 1200 });
 
@@ -313,7 +319,7 @@ describe('windowGeometry', () => {
       height: 450,
     });
 
-    // 极简模式：右半屏从 100% 切到 150%，保持右边缘对齐并按 480x318 放大
+    // 极简模式：右半屏从 100% 切到 150%，保持右边缘对齐并按 480x303 放大
     const minimalRight: Rect = { x: 1580, y: 20, width: HUD_MINIMAL_WIDTH, height: HUD_MINIMAL_HEIGHT };
     const minZoomRes = computeZoomAdjustedHudBounds(
       'minimal',
@@ -327,14 +333,14 @@ describe('windowGeometry', () => {
       x: 1580 + HUD_MINIMAL_WIDTH - 480,
       y: 20,
       width: 480,
-      height: 318,
+      height: Math.round(HUD_MINIMAL_HEIGHT * 1.5),
     });
 
     // 极简模式在极小工作区下受工作区宽高钳制
     const tinyWorkArea: Rect = { x: 0, y: 0, width: 420, height: 280 };
     const clampedMin = computeZoomAdjustedHudBounds(
       'minimal',
-      { x: 10, y: 10, width: 320, height: 212 },
+      { x: 10, y: 10, width: HUD_MINIMAL_WIDTH, height: HUD_MINIMAL_HEIGHT },
       1.5,
       [tinyWorkArea],
       tinyWorkArea

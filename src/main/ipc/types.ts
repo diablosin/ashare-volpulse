@@ -26,6 +26,7 @@ export interface MainIpcContext {
   readonly updateAutoLaunch: (enabled: boolean) => DesktopShellState;
   readonly updateHudMode: (mode: HudMode) => DesktopShellState;
   readonly updateUiZoomFactor: (zoomFactor: number) => DesktopShellState;
+  readonly updateHudMinimalAutoScroll: (enabled: boolean) => DesktopShellState;
   readonly createUninstallCleanupContext: () => UninstallCleanupContext;
   readonly requestQuit: (options?: { skipFlush?: boolean }) => void;
 }

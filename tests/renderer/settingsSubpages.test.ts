@@ -39,6 +39,7 @@ function makeShellState(overrides?: Partial<DesktopShellState>): DesktopShellSta
       bossKey: 'Alt+Shift+A',
       autoLaunch: false,
       hudMode: 'standard',
+      hudMinimalAutoScroll: true,
     },
     bossKeyStatus: {
       accelerator: 'Alt+Shift+A',

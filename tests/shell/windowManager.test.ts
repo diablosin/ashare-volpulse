@@ -225,6 +225,7 @@ function makeSettings(overrides?: Partial<DesktopShellSettings>): DesktopShellSe
     bossKey: 'Alt+Shift+A',
     autoLaunch: false,
     hudMode: 'standard',
+    hudMinimalAutoScroll: true,
     ...overrides,
   };
 }
