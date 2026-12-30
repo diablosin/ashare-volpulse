@@ -76,6 +76,20 @@ export function resolveZoomShortcutAction(
   return null;
 }
 
+export type AlwaysOnTopLevel = 'floating' | 'screen-saver';
+
+/**
+ * 解析始终置顶层级：
+ * - Windows 下 Electron 将 floating..status 视为「置于任务栏之后」，会被无边框全屏程序/浏览器压住；
+ *   使用 screen-saver 才处于任务栏与全屏窗口之上（Electron 文档：pop-up-menu 及以上显示在任务栏上方）。
+ * - macOS 沿用 floating，配合 setVisibleOnAllWorkspaces 覆盖全屏应用。
+ */
+export function resolveAlwaysOnTopLevel(
+  platform: NodeJS.Platform = process.platform
+): AlwaysOnTopLevel {
+  return platform === 'win32' ? 'screen-saver' : 'floating';
+}
+
 export interface WindowVisibilitySnapshot {
   hudVisible: boolean;
   detailVisible: boolean;
@@ -304,7 +318,7 @@ export class WindowManager {
 
   private applyWindowPinning(win: BrowserWindow, alwaysOnTop: boolean): void {
     if (alwaysOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
+      win.setAlwaysOnTop(true, resolveAlwaysOnTopLevel(this.platform));
       // macOS 下开启跨桌面与全屏应用上方可见，保证全屏看盘/写代码时 HUD 仍可悬浮
       if (this.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
         win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -650,7 +664,7 @@ export class WindowManager {
     this.bossVisibility.clearSnapshot();
     this.ensureHudInVisibleWorkArea(win);
     if (this.settings.alwaysOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
+      this.applyWindowPinning(win, true);
     }
     win.setOpacity(clampHudOpacity(this.settings.hudOpacity));
 
@@ -701,7 +715,7 @@ export class WindowManager {
     this.bossVisibility.clearSnapshot();
 
     if (this.settings.alwaysOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
+      this.applyWindowPinning(win, true);
     }
 
     this.withBatchedStateChange(() => {
@@ -769,7 +783,7 @@ export class WindowManager {
           const hud = this.createHudWindow();
           this.ensureHudInVisibleWorkArea(hud);
           if (this.settings.alwaysOnTop) {
-            hud.setAlwaysOnTop(true, 'floating');
+            this.applyWindowPinning(hud, true);
           }
           hud.setOpacity(clampHudOpacity(this.settings.hudOpacity));
           if (this.hudReady || hud.isVisible()) {
@@ -780,7 +794,7 @@ export class WindowManager {
           this.detailDesiredVisible = true;
           const detail = this.ensureDetailWindow();
           if (this.settings.alwaysOnTop) {
-            detail.setAlwaysOnTop(true, 'floating');
+            this.applyWindowPinning(detail, true);
           }
           if (this.detailReady || detail.isVisible() || this.isDetailMinimized()) {
             this.revealDetailWindow(detail, {
