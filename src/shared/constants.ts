@@ -288,8 +288,11 @@ export const SETTING_CALENDAR_SYNC_DATE = 'calendar.lastSyncedDate';
 /** SQLite 中记录最近一次已完成盘后收盘分时终态校正的标的集合 */
 export const SETTING_POST_CLOSE_RECONCILED = 'collector.postCloseReconciled';
 
-/** SQLite 滚动保留交易日数 */
+/** SQLite 滚动保留交易日数配置边界（null 表示无限保留） */
 export const DEFAULT_RETENTION_TRADING_DAYS = 30;
+export const MIN_RETENTION_TRADING_DAYS = 5;
+export const MAX_RETENTION_TRADING_DAYS = 3650;
+export const RETENTION_TRADING_DAYS_PRESETS = [30, 60, 120, 250] as const;
 
 /** 同花顺环境变量名 */
 export const HITHINK_API_KEY_ENV = 'HITHINK_FINANCE_API_KEY';
@@ -373,7 +376,10 @@ export const PLUGIN_MIN_SCHEDULE_INTERVAL_SEC = 5;
 
 export const PLUGIN_EVAL_SOFT_WARN_MS = 100;
 export const PLUGIN_EVAL_BUDGET_MS = 150;
-export const PLUGIN_LIVE_FRAME_WATCHDOG_MS = 500;
+export const PLUGIN_LIVE_FRAME_WATCHDOG_MS = 2_000;
+export const PLUGIN_WATCHDOG_IO_GRACE_MS = 50;
+export const PLUGIN_WATCHDOG_HOST_LAG_THRESHOLD_MS = 100;
+export const PLUGIN_WATCHDOG_MAX_LAG_GRACE_MS = 500;
 export const PLUGIN_REPLAY_BATCH_WATCHDOG_MS = 5_000;
 export const PLUGIN_VALIDATE_TIMEOUT_MS = 5_000;
 export const PLUGIN_MAX_CONSECUTIVE_FAULTS = 3;

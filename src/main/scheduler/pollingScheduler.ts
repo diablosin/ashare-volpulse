@@ -22,6 +22,8 @@ import {
   mapDashboardToPluginMarketSummary,
   mapMarketTotalBarToPluginPoint,
   mapMetricsToPluginEnergyMetricsView,
+  mapMultiDayBaselineToPluginDto,
+  mapPredictionProfileToPluginDto,
   mapQuoteToPluginQuoteView,
 } from '../../shared/pluginDtoMapper';
 import type {
@@ -75,6 +77,7 @@ export interface PollingSchedulerOptions {
   initialCustomProviderConfig?: CustomHttpProviderConfig;
   configuredIntervalSec?: number;
   baselineMode?: BaselineMode;
+  retentionTradingDays?: number | null;
   energyConfig?: Partial<EnergyEngineConfig>;
   alertConfig?: Partial<AlertRuleConfig>;
   marketThresholds?: MarketThresholdRules;
@@ -157,6 +160,7 @@ export class PollingScheduler {
   private lastTickConfigRevision = 0;
 
   private lastPrunedDate: string | null = null;
+  private retentionTradingDays: number | null = DEFAULT_RETENTION_TRADING_DAYS;
   private displayTradeDate: string | null = null;
   private prevTradeDate: string | null = null;
   private activeDisplayDate: string | null = null;
@@ -185,6 +189,9 @@ export class PollingScheduler {
     this.onPluginBadgesUpdated = options.onPluginBadgesUpdated;
     this.alertsEnabled = options.alertConfig?.enabled ?? true;
     this.indexThresholds = options.indexThresholds ? { ...options.indexThresholds } : {};
+    if (options.retentionTradingDays !== undefined) {
+      this.retentionTradingDays = options.retentionTradingDays;
+    }
 
     const effective = this.resolveEffectiveProviders(this.customProviderConfig);
     const isStopped = (): boolean => this.stopped;
@@ -316,6 +323,16 @@ export class PollingScheduler {
   updateBaselineMode(mode: BaselineMode): void {
     this.stateBuilder.updateBaselineMode(mode);
     this.configRevision += 1;
+  }
+
+  updateRetentionTradingDays(days: number | null): void {
+    const shortened =
+      days !== null && (this.retentionTradingDays === null || days < this.retentionTradingDays);
+    // 若盘后改短（含无限改为有限），锁定当日已处理标记，防止立即触发 refreshNow 瞬时删库
+    if (shortened && this.lastPhase === 'POST_MARKET' && this.displayTradeDate) {
+      this.lastPrunedDate = this.displayTradeDate;
+    }
+    this.retentionTradingDays = days;
   }
 
   updateEnergyConfig(next: Partial<EnergyEngineConfig>): void {
@@ -755,9 +772,11 @@ export class PollingScheduler {
       if (this.stopped) return this.buildStoppedFallbackState();
     }
 
-    // 6. 盘后触发一次 30 交易日滚动清理（每日最多一次）
+    // 6. 盘后触发一次滚动清理（每日最多一次；retentionTradingDays === null 时跳过删库但仍记当日已处理，避免盘后切回有限天数瞬时删库）
     if (phase === 'POST_MARKET' && displayDate && this.lastPrunedDate !== displayDate) {
-      this.db.pruneOlderThanTradingDays(DEFAULT_RETENTION_TRADING_DAYS, displayDate);
+      if (this.retentionTradingDays !== null) {
+        this.db.pruneOlderThanTradingDays(this.retentionTradingDays, displayDate);
+      }
       this.lastPrunedDate = displayDate;
     }
 
@@ -874,8 +893,16 @@ export class PollingScheduler {
       };
     }
 
+    const tradeDate = state.status.tradeDate;
+    const baseline5d = mapMultiDayBaselineToPluginDto(
+      this.backfillService.getMultiDayBaseline(MARKET_TOTAL_SYMBOL, tradeDate)
+    );
+    const predictionProfile10d = mapPredictionProfileToPluginDto(
+      this.backfillService.getPredictionProfile(MARKET_TOTAL_SYMBOL, tradeDate)
+    );
+
     return {
-      tradeDate: state.status.tradeDate,
+      tradeDate,
       prevTradeDate: state.status.prevTradeDate,
       bySymbol,
       marketTotal: {
@@ -884,6 +911,8 @@ export class PollingScheduler {
         auctionTurnoverCny: state.marketTotal.auctionTurnover,
         prevAuctionTurnoverCny: state.marketTotal.prevAuctionTurnover,
         prevFullDayTurnoverCny: state.marketTotal.prevFullDayTurnover,
+        baseline5d,
+        predictionProfile10d,
       },
     };
   }
@@ -963,8 +992,10 @@ export class PollingScheduler {
     if (!this.pluginHost || this.stopped) return;
 
     const tradeDate = state.status.tradeDate;
+    const mtBaseline5d = this.backfillService.getMultiDayBaseline(MARKET_TOTAL_SYMBOL, tradeDate);
+    const mtProfile10d = this.backfillService.getPredictionProfile(MARKET_TOTAL_SYMBOL, tradeDate);
     const symbolsSig = [
-      `MT:${state.marketTotal.todaySeries.length}:${state.marketTotal.prevSeries.length}`,
+      `MT:${state.marketTotal.todaySeries.length}:${state.marketTotal.prevSeries.length}:b5=${mtBaseline5d?.sampleDays ?? 0}:${mtBaseline5d?.sampleDates.join(',') ?? ''}:p10=${mtProfile10d?.sampleDays ?? 0}:${Math.round(mtProfile10d?.avgFullDayTurnover ?? 0)}`,
       ...state.indices.map((i) => `${i.symbol}:${i.todaySeries.length}:${i.prevSeries.length}`),
       ...state.watchlist.map((w) => `${w.symbol}:${w.todaySeries.length}:${w.prevSeries.length}`),
     ].join('|');

@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
+import { rawFs, resolveRawFs } from '../../src/main/updater/rawFs';
+import { computeFileSha256 } from '../../src/main/updater/resumableDownloader';
 import {
   buildWindowsIncrementalExtractScript,
   buildWindowsIncrementalSwapCommand,
@@ -17,6 +19,7 @@ import {
   resolveWindowsPowerShellExe,
   validateWindowsIncrementalStagingDir,
   validateWindowsStagingDir,
+  writeAndBuildWindowsDetachedPsLauncherCommand,
   writeUpdateStartupHealthMarker,
 } from '../../src/main/updater/windowsUpdater';
 
@@ -390,4 +393,84 @@ describe('windowsUpdater safety guards, staging validation and swap script', () 
     expect(marker.pid).toBe(9999);
     expect(marker.readyAt).toBeGreaterThan(0);
   });
+
+  it('uses rawFs (original-fs in Electron, node:fs fallback in Node) for staging validation and asar hashing', async () => {
+    const resolved = resolveRawFs();
+    expect(typeof resolved.lstatSync).toBe('function');
+    expect(typeof resolved.statSync).toBe('function');
+    expect(typeof resolved.createReadStream).toBe('function');
+    expect(typeof resolved.rmSync).toBe('function');
+    expect(rawFs).toBe(resolved);
+
+    const dir = createTempDir();
+    const asarFile = path.join(dir, 'resources', 'app.asar');
+    fs.mkdirSync(path.dirname(asarFile), { recursive: true });
+    const bytes = Buffer.from('FAKE_ASAR_BINARY_CONTENT');
+    fs.writeFileSync(asarFile, bytes);
+
+    const expectedSha = crypto.createHash('sha256').update(bytes).digest('hex');
+    const actualSha = await computeFileSha256(asarFile);
+    expect(actualSha).toBe(expectedSha);
+    expect(rawFs.lstatSync(asarFile).isFile()).toBe(true);
+    expect(rawFs.lstatSync(asarFile).isDirectory()).toBe(false);
+  });
+
+  it('writes UTF-8 BOM ps1 script and launches detached PowerShell reliably via Start-Process (even with spaces, Chinese and single quotes)', async () => {
+    const dir = createTempDir();
+    const specialDir = path.join(dir, "O'Brien 测试 空格");
+    const scriptPath = path.join(specialDir, 'apply-update-test.ps1');
+    const markerPath = path.join(specialDir, 'ran-ok.txt');
+
+    // 验证全量/增量脚本包裹在 self-cleaning try/finally 后语法与长度完全合规
+    const incBody = buildWindowsIncrementalSwapScript({
+      pid: 999999,
+      installDir: path.join(specialDir, 'app'),
+      stagingPayloadDir: path.join(specialDir, 'staging'),
+      exeName: 'A股能量看板.exe',
+      backupDir: path.join(specialDir, 'backup'),
+      cleanupDir: path.join(specialDir, 'cleanup'),
+      errorReportPath: path.join(specialDir, 'err.json'),
+      healthMarkerPath: path.join(specialDir, 'health.json'),
+      targetVersion: '0.5.1',
+    });
+    const incLauncher = writeAndBuildWindowsDetachedPsLauncherCommand(
+      incBody,
+      path.join(specialDir, 'inc-syntax-check.ps1')
+    );
+    expect(incLauncher.args[incLauncher.args.length - 1].length).toBeLessThan(2000);
+
+    const probeBody = `[System.IO.File]::WriteAllText('${markerPath.replace(/'/g, "''")}', 'DETACHED_OK', [System.Text.UTF8Encoding]::new($false))`;
+    const launcherCmd = writeAndBuildWindowsDetachedPsLauncherCommand(probeBody, scriptPath);
+    expect(fs.existsSync(scriptPath)).toBe(true);
+    expect(fs.readFileSync(scriptPath, 'utf8').startsWith('\uFEFF')).toBe(true);
+
+    if (process.platform !== 'win32') return;
+
+    // 1) 用真实 PowerShell 5.1 解析器验证包裹后的完整增量替换脚本零语法错误
+    const incFileEsc = path.join(specialDir, 'inc-syntax-check.ps1').replace(/'/g, "''");
+    const parseCheck = [
+      '$errs = $null',
+      `$text = [System.IO.File]::ReadAllText('${incFileEsc}')`,
+      '[void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errs)',
+      'if ($errs.Count -gt 0) { throw ("ParseError: " + $errs[0].Message) }',
+    ].join('\n');
+    await execFileAsync(
+      resolveWindowsPowerShellExe(),
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(parseCheck, 'utf16le').toString('base64')],
+      { windowsHide: true, timeout: 15_000 }
+    );
+
+    // 2) 真正通过 Start-Process 启动器脱离拉起并等待写出标记文件且自清理 .ps1
+    await execFileAsync(launcherCmd.command, launcherCmd.args, {
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline && (!fs.existsSync(markerPath) || fs.existsSync(scriptPath))) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(fs.existsSync(markerPath)).toBe(true);
+    expect(fs.readFileSync(markerPath, 'utf8')).toBe('DETACHED_OK');
+    expect(fs.existsSync(scriptPath)).toBe(false);
+  }, 20_000);
 });
