@@ -25,6 +25,7 @@ interface MockBrowserWindowInstance {
   zoomCalls: number[];
   visualZoomLimits: [number, number] | null;
   alwaysOnTop: boolean;
+  alwaysOnTopCalls: Array<{ flag: boolean; level?: string }>;
   showCalls: number;
   hideCalls: number;
   focusCalls: number;
@@ -95,6 +96,7 @@ vi.mock('electron', () => ({
       zoomCalls: [],
       visualZoomLimits: null,
       alwaysOnTop: Boolean(opts.alwaysOnTop),
+      alwaysOnTopCalls: [],
       showCalls: 0,
       hideCalls: 0,
       focusCalls: 0,
@@ -136,8 +138,9 @@ vi.mock('electron', () => ({
       setOpacity: vi.fn((val: number) => {
         instance.opacity = val;
       }),
-      setAlwaysOnTop: vi.fn((flag: boolean) => {
+      setAlwaysOnTop: vi.fn((flag: boolean, level?: string) => {
         instance.alwaysOnTop = flag;
+        instance.alwaysOnTopCalls.push({ flag, level });
       }),
       getBounds: () =>
         instance.minimized
@@ -279,6 +282,63 @@ describe('WindowManager', () => {
     const quitCloseEvent = { preventDefault: vi.fn() };
     hud.emitWindowEvent('close', quitCloseEvent);
     expect(quitCloseEvent.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('uses Windows screen-saver topmost level so fullscreen apps cannot cover HUD/detail, while retaining floating elsewhere', () => {
+    const wmWin = new WindowManager({
+      preloadPath: '/preload.js',
+      rendererHtmlPath: '/index.html',
+      initialSettings: makeSettings(),
+      platform: 'win32',
+      onHudPositionCommitted: vi.fn(),
+      onStateChanged: vi.fn(),
+    });
+
+    wmWin.createHudWindow();
+    const hud = mockWindows[0];
+    expect(hud.alwaysOnTopCalls).toContainEqual({ flag: true, level: 'screen-saver' });
+    expect(hud.alwaysOnTopCalls.some((call) => call.level === 'floating')).toBe(false);
+
+    hud.emitWindowEvent('ready-to-show');
+    wmWin.openDetail({ tab: 'chart' });
+    const detail = mockWindows[1];
+    detail.emitWindowEvent('ready-to-show');
+    expect(detail.alwaysOnTopCalls).toContainEqual({ flag: true, level: 'screen-saver' });
+
+    // 置顶开关切换后仍使用 Windows screen-saver 级别
+    wmWin.applyAlwaysOnTop(false);
+    expect(hud.alwaysOnTopCalls.at(-1)).toEqual({ flag: false, level: undefined });
+    expect(detail.alwaysOnTopCalls.at(-1)).toEqual({ flag: false, level: undefined });
+    wmWin.applyAlwaysOnTop(true);
+    expect(hud.alwaysOnTopCalls.at(-1)).toEqual({ flag: true, level: 'screen-saver' });
+    expect(detail.alwaysOnTopCalls.at(-1)).toEqual({ flag: true, level: 'screen-saver' });
+
+    // 老板键恢复路径、再次 show/open 也走同一置顶级别
+    wmWin.toggleBossKeyVisibility();
+    hud.alwaysOnTopCalls.length = 0;
+    detail.alwaysOnTopCalls.length = 0;
+    wmWin.toggleBossKeyVisibility();
+    expect(hud.alwaysOnTopCalls).toContainEqual({ flag: true, level: 'screen-saver' });
+    expect(detail.alwaysOnTopCalls).toContainEqual({ flag: true, level: 'screen-saver' });
+
+    wmWin.showHud();
+    wmWin.openDetail();
+    expect(hud.alwaysOnTopCalls.at(-1)).toEqual({ flag: true, level: 'screen-saver' });
+    expect(detail.alwaysOnTopCalls.at(-1)).toEqual({ flag: true, level: 'screen-saver' });
+
+    // macOS 保留 floating，不改变 Dock 上下层级
+    const wmMac = new WindowManager({
+      preloadPath: '/preload.js',
+      rendererHtmlPath: '/index.html',
+      initialSettings: makeSettings(),
+      platform: 'darwin',
+      onHudPositionCommitted: vi.fn(),
+      onStateChanged: vi.fn(),
+    });
+    wmMac.createHudWindow();
+    const macHud = mockWindows[2];
+    expect(macHud.alwaysOnTopCalls).toContainEqual({ flag: true, level: 'floating' });
+    expect(macHud.alwaysOnTopCalls.some((call) => call.level === 'screen-saver')).toBe(false);
   });
 
   it('respects early hideHud before ready-to-show, debounces moved saves, and flushes on prepareForQuit', () => {
