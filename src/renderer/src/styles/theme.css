@@ -856,6 +856,12 @@ body,
   gap: 8px 12px;
 }
 
+.detail-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .detail-tabs {
   display: flex;
   align-items: center;
@@ -2376,6 +2382,46 @@ body,
 
 /* 窄窗或高界面缩放倍率下自动折叠为顶部横向子导航 */
 @media (max-width: 820px) {
+  /* 顶栏在紧凑宽度下保持单行，标题可收缩省略，避免页签换行错位 */
+  .detail-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+
+  .detail-header-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow: hidden;
+  }
+
+  .detail-header-title strong {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .detail-tabs {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+
+  .detail-tabs .tab-btn {
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+
+  .detail-tabs .btn {
+    padding: 4px 7px;
+    font-size: 11.5px;
+  }
+
   .settings-workspace {
     flex-direction: column;
     gap: 10px;
@@ -2400,9 +2446,13 @@ body,
   }
 
   .settings-nav-item {
+    width: auto;
     flex: 1 1 auto;
+    flex-direction: row;
+    align-items: center;
     justify-content: center;
     padding: 6px 10px;
+    white-space: nowrap;
   }
 
   .settings-nav-label-row {

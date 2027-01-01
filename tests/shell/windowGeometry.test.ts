@@ -8,20 +8,28 @@ vi.mock('electron', () => ({
 
 import {
   BossVisibilityController,
+  clampDetailWindowSize,
   clampHudOpacity,
   clampHudStandardSize,
   computeDetailOverlayBounds,
   computeResizedHudBounds,
   computeZoomAdjustedHudBounds,
   getDefaultHudPosition,
+  getDetailWindowMinSize,
+  getDetailWindowPhysicalSize,
   getHudMaxSizeForMode,
   getHudMinSizeForMode,
   getHudSizeForMode,
   isRectSufficientlyVisible,
+  parseDetailWindowSize,
   resolveHudBounds,
   type Rect,
 } from '../../src/main/windows';
 import {
+  DETAIL_DEFAULT_HEIGHT,
+  DETAIL_DEFAULT_WIDTH,
+  DETAIL_MIN_HEIGHT,
+  DETAIL_MIN_WIDTH,
   HUD_DEFAULT_HEIGHT,
   HUD_DEFAULT_WIDTH,
   HUD_MAX_HEIGHT,
@@ -341,6 +349,63 @@ describe('windowGeometry', () => {
     );
     expect(clampedMin.nextBounds.width).toBe(420);
     expect(clampedMin.nextBounds.height).toBe(280);
+  });
+});
+
+describe('detail window logical sizing and zoom conversion', () => {
+  it('parses/clamps persisted logical sizes and converts them by uiZoomFactor within the work area', () => {
+    expect(parseDetailWindowSize(null)).toBeNull();
+    expect(parseDetailWindowSize('bad')).toBeNull();
+    expect(parseDetailWindowSize({ width: NaN, height: 600 })).toBeNull();
+    expect(parseDetailWindowSize({ width: 1024.4, height: 700.6 })).toEqual({
+      width: 1024,
+      height: 701,
+    });
+    expect(parseDetailWindowSize({ width: 100, height: 100 })).toEqual({
+      width: DETAIL_MIN_WIDTH,
+      height: DETAIL_MIN_HEIGHT,
+    });
+
+    expect(clampDetailWindowSize(null)).toEqual({
+      width: DETAIL_DEFAULT_WIDTH,
+      height: DETAIL_DEFAULT_HEIGHT,
+    });
+
+    // 绕开最小/最大约束，验证物理尺寸 = 逻辑尺寸 × 缩放倍率，最小物理尺寸同步随倍率变化
+    expect(getDetailWindowPhysicalSize({ width: 1040, height: 608 }, 1.25)).toEqual({
+      width: 1300,
+      height: 760,
+    });
+    expect(getDetailWindowPhysicalSize({ width: 1040, height: 608 }, 1.5)).toEqual({
+      width: 1560,
+      height: 912,
+    });
+    expect(getDetailWindowPhysicalSize({ width: 960, height: 640 }, 0.85)).toEqual({
+      width: 816,
+      height: 544,
+    });
+    expect(getDetailWindowPhysicalSize(null, 1.25)).toEqual({ width: 1200, height: 800 });
+    expect(
+      getDetailWindowPhysicalSize({ width: 1040, height: 608 }, 1.5, {
+        x: 0,
+        y: 0,
+        width: 1400,
+        height: 900,
+      })
+    ).toEqual({ width: 1400, height: 900 });
+
+    expect(getDetailWindowMinSize(1.0)).toEqual({
+      width: DETAIL_MIN_WIDTH,
+      height: DETAIL_MIN_HEIGHT,
+    });
+    expect(getDetailWindowMinSize(1.25)).toEqual({
+      width: Math.round(DETAIL_MIN_WIDTH * 1.25),
+      height: Math.round(DETAIL_MIN_HEIGHT * 1.25),
+    });
+    expect(getDetailWindowMinSize(0.85)).toEqual({
+      width: Math.round(DETAIL_MIN_WIDTH * 0.85),
+      height: Math.round(DETAIL_MIN_HEIGHT * 0.85),
+    });
   });
 });
 

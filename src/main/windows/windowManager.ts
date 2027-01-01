@@ -4,8 +4,6 @@ import {
   DEFAULT_UI_ZOOM_FACTOR,
   DETAIL_DEFAULT_HEIGHT,
   DETAIL_DEFAULT_WIDTH,
-  DETAIL_MIN_HEIGHT,
-  DETAIL_MIN_WIDTH,
   MARKET_TOTAL_SYMBOL,
   clampUiZoomFactor,
 } from '../../shared/constants';
@@ -19,12 +17,15 @@ import type {
   WindowSize,
 } from '../../shared/types';
 import {
+  clampDetailWindowSize,
   clampHudOpacity,
   clampHudStandardSize,
   computeDetailOverlayBounds,
   computeResizedHudBounds,
   computeZoomAdjustedHudBounds,
   findTargetWorkArea,
+  getDetailWindowMinSize,
+  getDetailWindowPhysicalSize,
   getHudMaxSizeForMode,
   getHudMinSizeForMode,
   getHudSizeForMode,
@@ -146,6 +147,8 @@ export interface WindowManagerOptions {
   detailWindowIcon?: string | NativeImage;
   onHudPositionCommitted: (position: WindowPosition) => void;
   onHudSizeCommitted?: (size: WindowSize) => void;
+  /** 详情浮层拖拽缩放后提交逻辑尺寸（100% 缩放 CSS 像素），用于退出后持久化恢复 */
+  onDetailSizeCommitted?: (size: WindowSize) => void;
   onZoomShortcut?: (action: UiZoomShortcutAction, view: 'hud' | 'detail') => void;
   onStateChanged: () => void;
   onDetailHidden?: () => void;
@@ -180,6 +183,7 @@ export class WindowManager {
   private isQuitting = false;
   private moveSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private resizeSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private detailResizeSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: WindowManagerOptions) {
     this.options = options;
@@ -204,10 +208,15 @@ export class WindowManager {
         clearTimeout(this.moveSaveTimer);
         this.moveSaveTimer = null;
       }
+      if (this.detailResizeSaveTimer) {
+        clearTimeout(this.detailResizeSaveTimer);
+        this.detailResizeSaveTimer = null;
+      }
       return;
     }
     this.flushPendingResizeSave();
     this.flushPendingMoveSave();
+    this.flushPendingDetailResizeSave();
   }
 
   isHudVisible(): boolean {
@@ -554,14 +563,12 @@ export class WindowManager {
     }
 
     const { workAreas, primaryWorkArea } = this.getDisplayMetrics();
+    const zoomFactor = clampUiZoomFactor(this.settings.uiZoomFactor);
     const hudBounds =
       this.hudWindow && !this.hudWindow.isDestroyed() ? this.hudWindow.getBounds() : null;
-    const bounds = computeDetailOverlayBounds(
-      hudBounds,
-      { width: DETAIL_DEFAULT_WIDTH, height: DETAIL_DEFAULT_HEIGHT },
-      workAreas,
-      primaryWorkArea
-    );
+    const preferredSize = getDetailWindowPhysicalSize(this.settings.detailWindowSize, zoomFactor);
+    const bounds = computeDetailOverlayBounds(hudBounds, preferredSize, workAreas, primaryWorkArea);
+    const minSize = getDetailWindowMinSize(zoomFactor);
 
     this.detailReady = false;
 
@@ -571,8 +578,8 @@ export class WindowManager {
       y: bounds.y,
       width: bounds.width,
       height: bounds.height,
-      minWidth: Math.min(DETAIL_MIN_WIDTH, bounds.width),
-      minHeight: Math.min(DETAIL_MIN_HEIGHT, bounds.height),
+      minWidth: Math.min(minSize.width, bounds.width),
+      minHeight: Math.min(minSize.height, bounds.height),
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
@@ -631,6 +638,12 @@ export class WindowManager {
       this.options.onWindowReady?.(win, 'detail');
     });
 
+    win.on('resized', () => {
+      if (win.isDestroyed() || this.isApplyingModeBounds) return;
+      if (typeof win.isMinimized === 'function' && win.isMinimized()) return;
+      this.scheduleDetailResizeSave();
+    });
+
     win.on('show', () => this.emitStateChanged());
     win.on('hide', () => {
       this.emitStateChanged();
@@ -649,6 +662,10 @@ export class WindowManager {
 
     win.on('closed', () => {
       if (this.detailWindow === win) {
+        if (this.detailResizeSaveTimer) {
+          clearTimeout(this.detailResizeSaveTimer);
+          this.detailResizeSaveTimer = null;
+        }
         this.detailWindow = null;
         this.detailReady = false;
         this.detailEscapeSuppressed = false;
@@ -825,9 +842,9 @@ export class WindowManager {
   }
 
   /**
-   * 应用全局界面缩放倍率（方案 A：Electron webContents.setZoomFactor + 窗体边界最小干预联动）：
+   * 应用全局界面缩放倍率（方案 A：Electron webContents.setZoomFactor + 窗体边界等比联动）：
    * - HUD 与详情浮层同步应用 setZoomFactor
-   * - 详情浮层不主动改写用户当前窗体大小
+   * - 详情浮层按逻辑尺寸 × 新倍率等比缩放物理窗口，保持 CSS 逻辑布局宽度/断点不变
    * - 极简模式 HUD 等比联动尺寸防止 3 条自选股裁切；标准模式仅在超出新合法 [min, max] 时最小干预调整
    */
   applyUiZoomFactor(zoomFactor: number): number {
@@ -837,13 +854,23 @@ export class WindowManager {
       this.flushPendingResizeSave();
     }
     this.flushPendingMoveSave();
+    this.flushPendingDetailResizeSave();
 
+    const previousZoomFactor = clampUiZoomFactor(this.settings.uiZoomFactor);
     this.settings = { ...this.settings, uiZoomFactor: normalized };
 
     for (const win of [this.hudWindow, this.detailWindow]) {
       if (win && !win.isDestroyed()) {
         this.applyZoomToWebContents(win);
       }
+    }
+
+    if (
+      this.detailWindow &&
+      !this.detailWindow.isDestroyed() &&
+      normalized !== previousZoomFactor
+    ) {
+      this.applyDetailZoomBounds(this.detailWindow, normalized);
     }
 
     if (this.hudWindow && !this.hudWindow.isDestroyed()) {
@@ -929,6 +956,32 @@ export class WindowManager {
     }
 
     return normalized;
+  }
+
+  /** 缩放倍率变更后按详情浮层逻辑尺寸等比调整物理窗口，保持 UI 逻辑布局不变并同步最小限制 */
+  private applyDetailZoomBounds(win: BrowserWindow, zoomFactor: number): void {
+    const { workAreas, primaryWorkArea } = this.getDisplayMetrics();
+    const current =
+      typeof win.getNormalBounds === 'function' ? win.getNormalBounds() : win.getBounds();
+    const targetWa = findTargetWorkArea(current, workAreas, primaryWorkArea);
+    const nextSize = getDetailWindowPhysicalSize(
+      this.settings.detailWindowSize,
+      zoomFactor,
+      targetWa
+    );
+    const nextBounds = computeResizedHudBounds(current, nextSize, workAreas, primaryWorkArea);
+    const minSize = getDetailWindowMinSize(zoomFactor);
+    const nextMinW = Math.min(minSize.width, nextBounds.width);
+    const nextMinH = Math.min(minSize.height, nextBounds.height);
+
+    this.isApplyingModeBounds = true;
+    try {
+      // 先同步新倍率下的最小尺寸（放大时放宽/缩小时降到新下限）再设置目标边界，避免旧 min 阻止缩小
+      win.setMinimumSize(nextMinW, nextMinH);
+      win.setBounds(nextBounds);
+    } finally {
+      this.isApplyingModeBounds = false;
+    }
   }
 
   /** 切换 HUD 标准/极简模式并按锚点同步缩放窗体物理尺寸（仅标准模式允许自由缩放） */
@@ -1085,6 +1138,50 @@ export class WindowManager {
       this.resizeSaveTimer = null;
       this.commitCurrentHudSizeAndPosition();
     }
+  }
+
+  private scheduleDetailResizeSave(): void {
+    if (this.detailResizeSaveTimer) {
+      clearTimeout(this.detailResizeSaveTimer);
+    }
+    this.detailResizeSaveTimer = setTimeout(() => {
+      this.detailResizeSaveTimer = null;
+      this.commitCurrentDetailSize();
+    }, 200);
+  }
+
+  private flushPendingDetailResizeSave(): void {
+    if (this.detailResizeSaveTimer) {
+      clearTimeout(this.detailResizeSaveTimer);
+      this.detailResizeSaveTimer = null;
+      this.commitCurrentDetailSize();
+    }
+  }
+
+  private commitCurrentDetailSize(): void {
+    if (!this.detailWindow || this.detailWindow.isDestroyed()) return;
+    if (typeof this.detailWindow.isMinimized === 'function' && this.detailWindow.isMinimized()) {
+      return;
+    }
+    const bounds =
+      typeof this.detailWindow.getNormalBounds === 'function'
+        ? this.detailWindow.getNormalBounds()
+        : this.detailWindow.getBounds();
+    const zoom = clampUiZoomFactor(this.settings.uiZoomFactor);
+    const logicalSize = clampDetailWindowSize({
+      width: bounds.width / zoom,
+      height: bounds.height / zoom,
+    });
+    const prev = this.settings.detailWindowSize;
+    if (
+      prev &&
+      Math.round(prev.width) === logicalSize.width &&
+      Math.round(prev.height) === logicalSize.height
+    ) {
+      return;
+    }
+    this.settings = { ...this.settings, detailWindowSize: logicalSize };
+    this.options.onDetailSizeCommitted?.(logicalSize);
   }
 
   private commitCurrentHudPosition(): void {

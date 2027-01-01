@@ -327,6 +327,7 @@ export const APP_START_MENU_SHORTCUT_FILENAME = 'A股能量看板.lnk';
 /** 桌面外壳持久化设置键（存入 SQLite app_settings） */
 export const SETTING_HUD_POSITION = 'shell.hudPosition';
 export const SETTING_HUD_SIZE = 'shell.hudSize';
+export const SETTING_DETAIL_WINDOW_SIZE = 'shell.detailWindowSize';
 export const SETTING_HUD_OPACITY = 'shell.hudOpacity';
 export const SETTING_ALWAYS_ON_TOP = 'shell.alwaysOnTop';
 export const SETTING_MUTED = 'shell.muted';

@@ -1,6 +1,10 @@
 import {
   DEFAULT_HUD_OPACITY,
   DEFAULT_UI_ZOOM_FACTOR,
+  DETAIL_DEFAULT_HEIGHT,
+  DETAIL_DEFAULT_WIDTH,
+  DETAIL_MIN_HEIGHT,
+  DETAIL_MIN_WIDTH,
   HUD_DEFAULT_HEIGHT,
   HUD_DEFAULT_WIDTH,
   HUD_MAX_HEIGHT,
@@ -57,6 +61,67 @@ export function clampHudStandardSize(
     width: Math.round(clamp(rawW, minW, maxW)),
     height: Math.round(clamp(rawH, minH, maxH)),
   };
+}
+
+const DETAIL_MAX_LOGICAL_DIMENSION = 8192;
+
+/** 解析持久化的详情浮层逻辑尺寸（100% 缩放 CSS 像素）；缺失或非法返回 null 由调用方回退默认尺寸 */
+export function parseDetailWindowSize(raw: unknown): WindowSize | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as { width?: unknown; height?: unknown };
+  if (
+    typeof candidate.width !== 'number' ||
+    typeof candidate.height !== 'number' ||
+    !Number.isFinite(candidate.width) ||
+    !Number.isFinite(candidate.height) ||
+    candidate.width <= 0 ||
+    candidate.height <= 0
+  ) {
+    return null;
+  }
+  return clampDetailWindowSize({ width: candidate.width, height: candidate.height });
+}
+
+/** 将详情浮层逻辑尺寸钳制在合法范围（最小 780×520，最大 8192×8192），非法值回退默认 960×640 */
+export function clampDetailWindowSize(size: Size | WindowSize | null | undefined): Size {
+  const rawW =
+    size && typeof size.width === 'number' && Number.isFinite(size.width) && size.width > 0
+      ? size.width
+      : DETAIL_DEFAULT_WIDTH;
+  const rawH =
+    size && typeof size.height === 'number' && Number.isFinite(size.height) && size.height > 0
+      ? size.height
+      : DETAIL_DEFAULT_HEIGHT;
+  return {
+    width: Math.round(clamp(rawW, DETAIL_MIN_WIDTH, DETAIL_MAX_LOGICAL_DIMENSION)),
+    height: Math.round(clamp(rawH, DETAIL_MIN_HEIGHT, DETAIL_MAX_LOGICAL_DIMENSION)),
+  };
+}
+
+/** 按界面缩放倍率返回详情浮层最小物理窗口尺寸（保持最小 CSS 逻辑尺寸 780×520 不随缩放变化） */
+export function getDetailWindowMinSize(zoomFactor = DEFAULT_UI_ZOOM_FACTOR): Size {
+  const z = clampUiZoomFactor(zoomFactor);
+  return {
+    width: Math.round(DETAIL_MIN_WIDTH * z),
+    height: Math.round(DETAIL_MIN_HEIGHT * z),
+  };
+}
+
+/** 按界面缩放倍率将详情浮层逻辑尺寸换算为物理窗口尺寸（受目标工作区宽高钳制） */
+export function getDetailWindowPhysicalSize(
+  logicalSize: Size | WindowSize | null | undefined,
+  zoomFactor = DEFAULT_UI_ZOOM_FACTOR,
+  workArea?: Rect
+): Size {
+  const z = clampUiZoomFactor(zoomFactor);
+  const logical = clampDetailWindowSize(logicalSize);
+  let width = Math.max(1, Math.round(logical.width * z));
+  let height = Math.max(1, Math.round(logical.height * z));
+  if (workArea) {
+    width = Math.min(width, Math.max(1, Math.round(workArea.width)));
+    height = Math.min(height, Math.max(1, Math.round(workArea.height)));
+  }
+  return { width, height };
 }
 
 /** 按展示模式与界面缩放倍率返回 HUD 窗口目标尺寸（极简模式随倍率等比联动尺寸，标准模式恢复已保存尺寸并钳制） */

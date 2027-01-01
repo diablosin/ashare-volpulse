@@ -206,6 +206,8 @@ vi.mock('electron', () => ({
 
 import { WindowManager, resolveZoomShortcutAction } from '../../src/main/windows/windowManager';
 import {
+  DETAIL_MIN_HEIGHT,
+  DETAIL_MIN_WIDTH,
   HUD_DEFAULT_HEIGHT,
   HUD_DEFAULT_WIDTH,
   HUD_MAX_HEIGHT,
@@ -765,7 +767,7 @@ describe('WindowManager', () => {
     expect(onPositionCommitted).not.toHaveBeenCalled();
   });
 
-  it('applies uiZoomFactor to HUD and detail windows, keeps detail bounds untouched, and enforces minimal HUD anti-clipping', () => {
+  it('applies uiZoomFactor to HUD and detail windows, scales detail bounds proportionally with zoom, and enforces minimal HUD anti-clipping', () => {
     const onPositionCommitted = vi.fn();
     const onSizeCommitted = vi.fn();
     const wm = new WindowManager({
@@ -792,27 +794,39 @@ describe('WindowManager', () => {
     hud.emitWebContentsEvent('did-finish-load');
     expect(hud.zoomCalls.at(-1)).toBe(1.15);
 
-    // 打开详情浮层后同步应用相同缩放
+    // 打开详情浮层后同步应用相同缩放，并按 115% 换算默认逻辑尺寸 960x640 -> 物理 1104x736
     wm.openDetail({ tab: 'chart' });
     const detail = mockWindows[1];
     expect(detail.zoomFactor).toBe(1.15);
-    const detailBoundsBeforeZoom = { ...detail.bounds };
+    expect(detail.bounds.width).toBe(1104);
+    expect(detail.bounds.height).toBe(736);
+    expect(detail.minWidth).toBe(Math.round(DETAIL_MIN_WIDTH * 1.15));
+    expect(detail.minHeight).toBe(Math.round(DETAIL_MIN_HEIGHT * 1.15));
 
-    // 标准模式下将缩放提升至 125%（新 minSize = 425x450）：HUD 被动撑大至 425x450，详情浮层尺寸纹丝不动，且不污染用户自定义 hudSize
+    // 标准模式下将缩放提升至 125%（新 minSize = 425x450）：
+    // HUD 被动撑大至 425x450；详情浮层按逻辑尺寸 960x640 × 1.25 等比缩放至 1200x800，保持 CSS 布局断点与侧边导航不变
     expect(wm.applyUiZoomFactor(1.25)).toBe(1.25);
     expect(hud.zoomFactor).toBe(1.25);
     expect(detail.zoomFactor).toBe(1.25);
-    expect(detail.bounds).toEqual(detailBoundsBeforeZoom);
+    expect(detail.bounds.width).toBe(1200);
+    expect(detail.bounds.height).toBe(800);
+    expect(detail.minWidth).toBe(Math.round(DETAIL_MIN_WIDTH * 1.25));
+    expect(detail.minHeight).toBe(Math.round(DETAIL_MIN_HEIGHT * 1.25));
     expect(hud.bounds.width).toBe(Math.round(HUD_MIN_WIDTH * 1.25));
     expect(hud.bounds.height).toBe(Math.round(HUD_MIN_HEIGHT * 1.25));
     expect(onSizeCommitted).not.toHaveBeenCalled();
 
-    // 标准模式下将缩放降回 100%：当前 425x450 处于 100% 合法区间内，窗口不强行改大小，仅放开最小尺寸下限至 340x360
+    // 标准模式下将缩放降回 100%：HUD 当前 425x450 处于 100% 合法区间内不强行改大小，仅放开最小尺寸下限至 340x360；
+    // 详情浮层等比缩回逻辑尺寸 960x640 并同步最小尺寸 780x520
     const boundsBeforeZoomOut = { ...hud.bounds };
     expect(wm.applyUiZoomFactor(1.0)).toBe(1.0);
     expect(hud.bounds).toEqual(boundsBeforeZoomOut);
     expect(hud.minWidth).toBe(HUD_MIN_WIDTH);
     expect(hud.minHeight).toBe(HUD_MIN_HEIGHT);
+    expect(detail.bounds.width).toBe(960);
+    expect(detail.bounds.height).toBe(640);
+    expect(detail.minWidth).toBe(DETAIL_MIN_WIDTH);
+    expect(detail.minHeight).toBe(DETAIL_MIN_HEIGHT);
 
     // 切入极简模式后调大缩放至 150%：窗体按 480x318 等比联动且保持不可缩放，不污染标准模式尺寸
     wm.applyHudMode('minimal');
@@ -824,7 +838,68 @@ describe('WindowManager', () => {
     expect(hud.resizable).toBe(false);
     expect(hud.bounds.width).toBe(Math.round(HUD_MINIMAL_WIDTH * 1.5));
     expect(hud.bounds.height).toBe(Math.round(HUD_MINIMAL_HEIGHT * 1.5));
+    expect(detail.bounds.width).toBe(1440);
+    expect(detail.bounds.height).toBe(960);
+    expect(detail.minWidth).toBe(Math.round(DETAIL_MIN_WIDTH * 1.5));
+    expect(detail.minHeight).toBe(Math.round(DETAIL_MIN_HEIGHT * 1.5));
     expect(onSizeCommitted).not.toHaveBeenCalled();
+  });
+
+  it('persists detail window logical size after drag resize and restores it at startup with the active zoom factor', () => {
+    vi.useFakeTimers();
+    const onDetailSizeCommitted = vi.fn();
+    const wm = new WindowManager({
+      preloadPath: '/preload.js',
+      rendererHtmlPath: '/index.html',
+      initialSettings: makeSettings({ uiZoomFactor: 1.25 }),
+      onHudPositionCommitted: vi.fn(),
+      onDetailSizeCommitted,
+      onStateChanged: vi.fn(),
+    });
+
+    wm.openDetail({ tab: 'settings' });
+    const detail = mockWindows[0];
+    expect(detail.bounds.width).toBe(1200);
+    expect(detail.bounds.height).toBe(800);
+
+    // 用户拖拽缩放到 1300x760（125% 下逻辑尺寸 1040x608），200ms 防抖后提交持久化
+    detail.bounds = { ...detail.bounds, width: 1300, height: 760 };
+    detail.emitWindowEvent('resized');
+    vi.advanceTimersByTime(199);
+    expect(onDetailSizeCommitted).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onDetailSizeCommitted).toHaveBeenLastCalledWith({ width: 1040, height: 608 });
+
+    // 再次拖拽后立刻退出：prepareForQuit 必须刷新未到期的防抖保存
+    detail.bounds = { ...detail.bounds, width: 1500, height: 900 };
+    detail.emitWindowEvent('resized');
+    wm.prepareForQuit();
+    expect(onDetailSizeCommitted).toHaveBeenLastCalledWith({ width: 1200, height: 720 });
+
+    // 重启后以保存的逻辑尺寸 1040x608 按当前 125% 还原为 1300x760，并随缩放继续等比联动
+    const wmRestarted = new WindowManager({
+      preloadPath: '/preload.js',
+      rendererHtmlPath: '/index.html',
+      initialSettings: makeSettings({
+        uiZoomFactor: 1.25,
+        detailWindowSize: { width: 1040, height: 608 },
+      }),
+      onHudPositionCommitted: vi.fn(),
+      onDetailSizeCommitted: vi.fn(),
+      onStateChanged: vi.fn(),
+    });
+    wmRestarted.openDetail({ tab: 'settings' });
+    const restored = mockWindows[1];
+    expect(restored.bounds.width).toBe(1300);
+    expect(restored.bounds.height).toBe(760);
+    expect(restored.minWidth).toBe(Math.round(DETAIL_MIN_WIDTH * 1.25));
+    expect(restored.minHeight).toBe(Math.round(DETAIL_MIN_HEIGHT * 1.25));
+
+    wmRestarted.applyUiZoomFactor(1.5);
+    expect(restored.bounds.width).toBe(Math.round(1040 * 1.5));
+    expect(restored.bounds.height).toBe(Math.round(608 * 1.5));
+    expect(restored.minWidth).toBe(Math.round(DETAIL_MIN_WIDTH * 1.5));
+    expect(restored.minHeight).toBe(Math.round(DETAIL_MIN_HEIGHT * 1.5));
   });
 
   it('intercepts Ctrl/Cmd +/-/0 zoom shortcuts in both HUD and detail windows and routes to onZoomShortcut', () => {

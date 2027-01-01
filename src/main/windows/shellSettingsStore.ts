@@ -12,6 +12,7 @@ import {
   SETTING_ALWAYS_ON_TOP,
   SETTING_AUTO_LAUNCH,
   SETTING_BOSS_KEY,
+  SETTING_DETAIL_WINDOW_SIZE,
   SETTING_HUD_MODE,
   SETTING_HUD_OPACITY,
   SETTING_HUD_POSITION,
@@ -27,7 +28,12 @@ import type {
   WindowSize,
 } from '../../shared/types';
 import type { AppDatabase } from '../storage/database';
-import { clampHudOpacity, clampHudStandardSize } from './windowGeometry';
+import {
+  clampDetailWindowSize,
+  clampHudOpacity,
+  clampHudStandardSize,
+  parseDetailWindowSize,
+} from './windowGeometry';
 
 function parseHudMode(raw: unknown): HudMode {
   return raw === 'minimal' ? 'minimal' : DEFAULT_HUD_MODE;
@@ -81,6 +87,7 @@ export class ShellSettingsStore {
   load(): DesktopShellSettings {
     const rawPosition = this.db.getSetting<unknown>(SETTING_HUD_POSITION);
     const rawSize = this.db.getSetting<unknown>(SETTING_HUD_SIZE);
+    const rawDetailSize = this.db.getSetting<unknown>(SETTING_DETAIL_WINDOW_SIZE);
     const rawOpacity = this.db.getSetting<unknown>(SETTING_HUD_OPACITY);
     const rawZoomFactor = this.db.getSetting<unknown>(SETTING_UI_ZOOM_FACTOR);
     const rawAlwaysOnTop = this.db.getSetting<unknown>(SETTING_ALWAYS_ON_TOP);
@@ -97,6 +104,7 @@ export class ShellSettingsStore {
     return {
       hudPosition: parseWindowPosition(rawPosition),
       hudSize: parseWindowSize(rawSize),
+      detailWindowSize: parseDetailWindowSize(rawDetailSize),
       hudOpacity:
         typeof rawOpacity === 'number' ? clampHudOpacity(rawOpacity) : DEFAULT_HUD_OPACITY,
       uiZoomFactor,
@@ -123,6 +131,12 @@ export class ShellSettingsStore {
   setHudSize(size: WindowSize, zoomFactor = DEFAULT_UI_ZOOM_FACTOR): WindowSize {
     const normalized = clampHudStandardSize(size, undefined, zoomFactor);
     this.db.setSetting(SETTING_HUD_SIZE, normalized);
+    return normalized;
+  }
+
+  setDetailWindowSize(size: WindowSize): WindowSize {
+    const normalized = clampDetailWindowSize(size);
+    this.db.setSetting(SETTING_DETAIL_WINDOW_SIZE, normalized);
     return normalized;
   }
 

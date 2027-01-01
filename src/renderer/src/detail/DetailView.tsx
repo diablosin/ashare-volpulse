@@ -467,7 +467,7 @@ export function DetailView() {
     <div className="detail-viewport">
       <div className="detail-shell">
         <header className="detail-header drag-region">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="detail-header-title">
             <strong style={{ fontSize: '14px' }}>A 股实时能量看板</strong>
             {replay ? (
               <span className="badge badge-warn">

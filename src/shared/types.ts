@@ -478,6 +478,8 @@ export interface DesktopShellSettings {
   hudPosition: WindowPosition | null;
   /** 标准模式下用户自定义的 HUD 宽高（像素）；极简模式不读取也不覆盖该值 */
   hudSize: WindowSize | null;
+  /** 详情浮层逻辑窗口尺寸（100% 缩放下的 CSS 像素，随全局缩放等比换算并持久化恢复；null 表示使用默认 960×640） */
+  detailWindowSize?: WindowSize | null;
   hudOpacity: number;
   /** 全局界面缩放因子（0.85–1.50，步进 0.05，默认 1.0） */
   uiZoomFactor: number;

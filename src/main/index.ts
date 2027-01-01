@@ -173,6 +173,12 @@ async function initServices(): Promise<void> {
       runtime.shellSettings = { ...runtime.shellSettings, hudSize: saved };
       syncShellState(runtime);
     },
+    onDetailSizeCommitted: (size) => {
+      if (!runtime.settingsStore || !runtime.shellSettings) return;
+      const saved = runtime.settingsStore.setDetailWindowSize(size);
+      runtime.shellSettings = { ...runtime.shellSettings, detailWindowSize: saved };
+      syncShellState(runtime);
+    },
     onZoomShortcut: (action, view) => {
       handleUiZoomShortcut(runtime, action, view);
     },

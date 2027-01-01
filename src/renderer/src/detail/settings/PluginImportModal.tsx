@@ -55,19 +55,32 @@ export function PluginImportModal({
         style={{
           width: 'min(760px, 96vw)',
           maxHeight: '88vh',
+          minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
           gap: '10px',
           overflow: 'hidden',
         }}
       >
-        <div className="panel-title" style={{ marginBottom: 0 }}>
+        <div className="panel-title" style={{ marginBottom: 0, flexShrink: 0 }}>
           <strong>导入单文件 JS 插件确认（零执行静态预览）</strong>
           <button type="button" className="btn btn-sm" disabled={committing} onClick={onCancel}>
             取消
           </button>
         </div>
 
+        <div
+          data-plugin-import-body="true"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            paddingRight: '2px',
+          }}
+        >
         <div
           className="hud-conflict-banner"
           style={{ cursor: 'default', lineHeight: 1.5, fontSize: '12px' }}
@@ -193,8 +206,8 @@ export function PluginImportModal({
         <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>完整源码预览（只读）：</div>
         <pre
           style={{
-            flex: 1,
-            minHeight: '180px',
+            flexShrink: 0,
+            minHeight: '140px',
             maxHeight: '340px',
             overflow: 'auto',
             margin: 0,
@@ -211,8 +224,18 @@ export function PluginImportModal({
         >
           {preview.sourcePreview}
         </pre>
+        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '4px' }}>
+        <div
+          data-plugin-import-footer="true"
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '8px',
+            paddingTop: '4px',
+            flexShrink: 0,
+          }}
+        >
           <button type="button" className="btn" disabled={committing} onClick={onCancel}>
             取消
           </button>
