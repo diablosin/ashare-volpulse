@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Windows 全屏应用/窗口化全屏游戏下置顶失效**：Windows 下 HUD 与详情浮层置顶级别由 `floating` 改为 `screen-saver`，避免 Electron 将窗口插到任务栏之后而在全屏应用激活时丢失 `WS_EX_TOPMOST`，导致副屏上的 HUD 被浏览器等普通窗口遮挡；macOS/Linux 保持 `floating` 不变。
+
 ### Added
 - **自选股管理增强**：
   - 新增单行 **置顶 / 置底** 按钮与 **代码 / 名称 / 涨幅↓ / 成交额↓** 一键快速排序，排序结果持久化并同步至 HUD 与复盘顺序。

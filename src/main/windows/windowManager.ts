@@ -123,6 +123,20 @@ export class BossVisibilityController {
   }
 }
 
+/**
+ * Windows 置顶级别：Electron 在 Windows 上把 `floating`（及 torn-off-menu / modal-panel 等）
+ * 解释为“置顶但位于任务栏之后”（native_window_views.cc 的 behind_task_bar_ →
+ * MoveBehindTaskBarIfNeeded）。全屏应用/无边框全屏游戏激活时任务栏会退出置顶层，
+ * Electron 再把窗口插到任务栏之后，窗口会丢失 WS_EX_TOPMOST 并被浏览器等普通窗口遮挡
+ * （副屏同样受影响）。`screen-saver` 不在 behind_task_bar 集合内，直接映射为 HWND_TOPMOST。
+ * macOS/Linux 保留 `floating`（对应真实 NSWindow 层级）。
+ */
+export type AlwaysOnTopLevel = 'floating' | 'screen-saver';
+
+export function resolveAlwaysOnTopLevel(platform: NodeJS.Platform): AlwaysOnTopLevel {
+  return platform === 'win32' ? 'screen-saver' : 'floating';
+}
+
 export interface WindowManagerOptions {
   preloadPath: string;
   rendererHtmlPath: string;
@@ -147,6 +161,7 @@ export interface WindowManagerOptions {
 export class WindowManager {
   private readonly options: WindowManagerOptions;
   private readonly platform: NodeJS.Platform;
+  private readonly alwaysOnTopLevel: AlwaysOnTopLevel;
   private readonly bossVisibility = new BossVisibilityController();
   private hudWindow: BrowserWindow | null = null;
   private detailWindow: BrowserWindow | null = null;
@@ -169,6 +184,7 @@ export class WindowManager {
   constructor(options: WindowManagerOptions) {
     this.options = options;
     this.platform = options.platform ?? process.platform;
+    this.alwaysOnTopLevel = resolveAlwaysOnTopLevel(this.platform);
     this.settings = {
       ...options.initialSettings,
       uiZoomFactor: clampUiZoomFactor(
@@ -304,7 +320,7 @@ export class WindowManager {
 
   private applyWindowPinning(win: BrowserWindow, alwaysOnTop: boolean): void {
     if (alwaysOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
+      win.setAlwaysOnTop(true, this.alwaysOnTopLevel);
       // macOS 下开启跨桌面与全屏应用上方可见，保证全屏看盘/写代码时 HUD 仍可悬浮
       if (this.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
         win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -649,9 +665,7 @@ export class WindowManager {
     this.hudDesiredVisible = true;
     this.bossVisibility.clearSnapshot();
     this.ensureHudInVisibleWorkArea(win);
-    if (this.settings.alwaysOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
-    }
+    this.applyWindowPinning(win, this.settings.alwaysOnTop);
     win.setOpacity(clampHudOpacity(this.settings.hudOpacity));
 
     this.withBatchedStateChange(() => {
@@ -700,9 +714,7 @@ export class WindowManager {
     const wasMinimized = typeof win.isMinimized === 'function' && win.isMinimized();
     this.bossVisibility.clearSnapshot();
 
-    if (this.settings.alwaysOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
-    }
+    this.applyWindowPinning(win, this.settings.alwaysOnTop);
 
     this.withBatchedStateChange(() => {
       // 首次新建窗口等待 ready-to-show 避免透明窗闪黑/白帧；已就绪窗口立即还原、校正并聚焦
@@ -768,9 +780,7 @@ export class WindowManager {
           this.hudDesiredVisible = true;
           const hud = this.createHudWindow();
           this.ensureHudInVisibleWorkArea(hud);
-          if (this.settings.alwaysOnTop) {
-            hud.setAlwaysOnTop(true, 'floating');
-          }
+          this.applyWindowPinning(hud, this.settings.alwaysOnTop);
           hud.setOpacity(clampHudOpacity(this.settings.hudOpacity));
           if (this.hudReady || hud.isVisible()) {
             hud.show();
@@ -779,9 +789,7 @@ export class WindowManager {
         if (decision.target.detailVisible) {
           this.detailDesiredVisible = true;
           const detail = this.ensureDetailWindow();
-          if (this.settings.alwaysOnTop) {
-            detail.setAlwaysOnTop(true, 'floating');
-          }
+          this.applyWindowPinning(detail, this.settings.alwaysOnTop);
           if (this.detailReady || detail.isVisible() || this.isDetailMinimized()) {
             this.revealDetailWindow(detail, {
               ensureVisible: true,
