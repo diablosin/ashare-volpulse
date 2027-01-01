@@ -1,5 +1,6 @@
 export { ShellSettingsStore } from './shellSettingsStore';
 export {
+  clampDetailWindowSize,
   clampHudOpacity,
   clampHudStandardSize,
   computeDetailOverlayBounds,
@@ -7,10 +8,13 @@ export {
   computeZoomAdjustedHudBounds,
   findTargetWorkArea,
   getDefaultHudPosition,
+  getDetailWindowMinSize,
+  getDetailWindowPhysicalSize,
   getHudMaxSizeForMode,
   getHudMinSizeForMode,
   getHudSizeForMode,
   isRectSufficientlyVisible,
+  parseDetailWindowSize,
   resolveHudBounds,
   type Rect,
   type Size,

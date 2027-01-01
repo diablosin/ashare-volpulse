@@ -24,6 +24,7 @@ describe('ShellSettingsStore', () => {
     expect(store.load()).toEqual({
       hudPosition: null,
       hudSize: null,
+      detailWindowSize: null,
       hudOpacity: 0.9,
       uiZoomFactor: 1,
       alwaysOnTop: true,
@@ -40,6 +41,10 @@ describe('ShellSettingsStore', () => {
 
     expect(store.setHudPosition({ x: 1200.4, y: 48.6 })).toEqual({ x: 1200, y: 49 });
     expect(store.setHudSize({ width: 512.4, height: 619.6 })).toEqual({ width: 512, height: 620 });
+    expect(store.setDetailWindowSize({ width: 1080.4, height: 720.6 })).toEqual({
+      width: 1080,
+      height: 721,
+    });
     expect(store.setHudOpacity(0.15)).toBe(0.3);
     expect(store.setUiZoomFactor(1.24)).toBe(1.25);
     expect(store.setAlwaysOnTop(false)).toBe(false);
@@ -53,6 +58,7 @@ describe('ShellSettingsStore', () => {
     expect(reloaded).toEqual({
       hudPosition: { x: 1200, y: 49 },
       hudSize: { width: 512, height: 620 },
+      detailWindowSize: { width: 1080, height: 721 },
       hudOpacity: 0.3,
       uiZoomFactor: 1.25,
       alwaysOnTop: false,
@@ -87,5 +93,15 @@ describe('ShellSettingsStore', () => {
     // 非法值和切回标准模式均正常落盘并回退默认值
     expect(store.setHudMode('unknown' as unknown as 'standard')).toBe('standard');
     expect(new ShellSettingsStore(db).load().hudMode).toBe('standard');
+
+    // 详情浮层逻辑尺寸持久化：过小/过大值按 780x520–8192x8192 钳制，损坏数据回退 null（默认 960x640）
+    expect(store.setDetailWindowSize({ width: 200, height: 99999 })).toEqual({
+      width: 780,
+      height: 8192,
+    });
+    expect(new ShellSettingsStore(db).load().detailWindowSize).toEqual({
+      width: 780,
+      height: 8192,
+    });
   });
 });
